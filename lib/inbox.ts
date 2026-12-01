@@ -282,7 +282,7 @@ const connect = (supabase: SupabaseClient, userId: string, target: Target) => ge
 const isMine = (m: ThreadMessage, email: string) => m.labelIds.includes("SENT") || addressOf(m.from) === email.toLowerCase();
 
 /** One page (50) of the inbox of a connected Gmail account. Read from Gmail now, not stored. */
-export async function listMailPage(supabase: SupabaseClient, userId: string, accountId: string, opts: { pageToken?: string; q?: string }) {
+export async function listMailPage(supabase: SupabaseClient, userId: string, accountId: string, opts: { pageToken?: string; q?: string; repliesOnly?: boolean }) {
   const accounts = await listConnectedAccounts(supabase, userId);
   const account = accounts.find((a) => a.id === accountId);
   if (!account || account.provider !== "google") throw new InboxError("Choose a Gmail account.", 400);

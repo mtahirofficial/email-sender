@@ -11,7 +11,7 @@ export const GET = (request: NextRequest) =>
   inboxRoute(async ({ supabase, user }) => {
     const q = request.nextUrl.searchParams;
     try {
-      return await listMailPage(supabase, user.id, q.get("account") ?? "", { pageToken: q.get("page") || undefined, q: q.get("q") || undefined });
+      return await listMailPage(supabase, user.id, q.get("account") ?? "", { pageToken: q.get("page") || undefined, q: q.get("q") || undefined, repliesOnly: q.get("replies") === "1" });
     } catch (err) {
       if (!(err instanceof GmailApiError)) throw err;
       console.error("inbox: Gmail search/list request failed", { status: err.status, message: err.message });

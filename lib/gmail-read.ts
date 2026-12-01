@@ -383,50 +383,66 @@ export type MailListItem = { id: string; threadId: string; from: string; subject
 export const INBOX_PAGE_SIZE = 50;
 
 /** Lists Gmail conversations directly, so copies/replies to multiple recipients stay in one row. */
-export async function listInboxPage(accessToken: string, opts: { pageToken?: string; q?: string } = {}): Promise<{ items: MailListItem[]; nextPageToken: string | null }> {
-  const params = [`labelIds=INBOX`, `maxResults=${INBOX_PAGE_SIZE}`, `fields=threads(id),nextPageToken`];
-  if (opts.q?.trim()) params.push(`q=${encodeURIComponent(opts.q.trim().slice(0, 200))}`);
-  if (opts.pageToken) {
-    if (!/^[A-Za-z0-9_-]{1,300}$/.test(opts.pageToken)) throw new GmailApiError(400, "Bad page token");
-    params.push(`pageToken=${opts.pageToken}`);
-  }
-  const list = await gmailGet(accessToken, `/threads?${params.join("&")}`);
-  const threads: { id: string }[] = list.threads ?? [];
+export async function listInboxPage(accessToken: string, opts: { pageToken?: string; q?: string; repliesOnly?: boolean } = {}): Promise<{ items: MailListItem[]; nextPageToken: string | null }> {
+  if (opts.pageToken && !/^[A-Za-z0-9_-]{1,300}$/.test(opts.pageToken)) throw new GmailApiError(400, "Bad page token");
   const detail = "format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=In-Reply-To&fields=id,messages(id,labelIds,snippet,internalDate,payload)";
-  const found: (MailListItem | null)[] = new Array(threads.length).fill(null);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(5, threads.length) }, async () => {
-    while (next < threads.length) {
-      const index = next++;
-      try {
-        const thread = await gmailGet(accessToken, `/threads/${encodeURIComponent(threads[index].id)}?${detail}`);
-        const inboxMessages = ((thread.messages ?? []) as RawMessage[])
-          .filter((message) => (message.labelIds ?? []).includes("INBOX"))
-          .sort((a, b) => Number(b.internalDate ?? 0) - Number(a.internalDate ?? 0));
-        const raw = inboxMessages[0];
-        if (!raw) continue;
-        const h = (name: string) => raw.payload?.headers?.find((x: { name: string }) => x.name.toLowerCase() === name.toLowerCase())?.value ?? "";
-        const subject = decodeMimeWords(h("Subject"));
-        found[index] = {
-          id: raw.id,
-          threadId: threads[index].id,
-          from: decodeMimeWords(h("From")),
-          subject,
-          snippet: decodeEntities(raw.snippet ?? ""),
-          at: Number(raw.internalDate ?? 0),
-          unread: inboxMessages.some((message) => (message.labelIds ?? []).includes("UNREAD")),
-          starred: (raw.labelIds ?? []).includes("STARRED"),
-          isReply: Boolean(h("In-Reply-To")) || /^\s*re:/i.test(subject),
-          attachmentCount: inboxMessages.reduce((total, message) => total + attachmentList(message.payload).length, 0),
-        };
-      } catch (err) {
-        if (err instanceof GoogleReadScopeError) throw err;
-        if (!(err instanceof GmailApiError) || err.status !== 404) throw err;
-        // A thread deleted while listing can be skipped safely.
+  const matching: MailListItem[] = [];
+  let pageToken = opts.pageToken;
+  let nextPageToken: string | null = null;
+  let pagesRead = 0;
+
+  // Replies scans Gmail pages until it has a full page of matching threads, so
+  // an inbox with many ordinary messages does not hide replies on later pages.
+  do {
+    const params = [`labelIds=INBOX`, `maxResults=${INBOX_PAGE_SIZE}`, `fields=threads(id),nextPageToken`];
+    if (opts.q?.trim()) params.push(`q=${encodeURIComponent(opts.q.trim().slice(0, 200))}`);
+    if (pageToken) params.push(`pageToken=${pageToken}`);
+    const list = await gmailGet(accessToken, `/threads?${params.join("&")}`);
+    pagesRead++;
+    const threads: { id: string }[] = list.threads ?? [];
+    nextPageToken = list.nextPageToken ?? null;
+    const found: (MailListItem | null)[] = new Array(threads.length).fill(null);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(5, threads.length) }, async () => {
+      while (next < threads.length) {
+        const index = next++;
+        try {
+          const thread = await gmailGet(accessToken, `/threads/${encodeURIComponent(threads[index].id)}?${detail}`);
+          const messages = (thread.messages ?? []) as RawMessage[];
+          const inboxMessages = messages
+            .filter((message) => (message.labelIds ?? []).includes("INBOX"))
+            .sort((a, b) => Number(b.internalDate ?? 0) - Number(a.internalDate ?? 0));
+          const raw = inboxMessages[0];
+          if (!raw) continue;
+          const h = (name: string) => raw.payload?.headers?.find((x: { name: string }) => x.name.toLowerCase() === name.toLowerCase())?.value ?? "";
+          const subject = decodeMimeWords(h("Subject"));
+          const hasSentMessage = messages.some((message) => (message.labelIds ?? []).includes("SENT"));
+          const hasInboundMessage = inboxMessages.some((message) => !(message.labelIds ?? []).includes("SENT"));
+          const isReply = (hasSentMessage && hasInboundMessage) || Boolean(h("In-Reply-To")) || /^\s*re:/i.test(subject);
+          found[index] = {
+            id: raw.id,
+            threadId: threads[index].id,
+            from: decodeMimeWords(h("From")),
+            subject,
+            snippet: decodeEntities(raw.snippet ?? ""),
+            at: Number(raw.internalDate ?? 0),
+            unread: inboxMessages.some((message) => (message.labelIds ?? []).includes("UNREAD")),
+            starred: (raw.labelIds ?? []).includes("STARRED"),
+            isReply,
+            attachmentCount: inboxMessages.reduce((total, message) => total + attachmentList(message.payload).length, 0),
+          };
+        } catch (err) {
+          if (err instanceof GoogleReadScopeError) throw err;
+          if (!(err instanceof GmailApiError) || err.status !== 404) throw err;
+          // A thread deleted while listing can be skipped safely.
+        }
       }
-    }
-  }));
-  return { items: found.filter((m): m is MailListItem => m !== null).sort((a, b) => b.at - a.at), nextPageToken: list.nextPageToken ?? null };
+    }));
+    matching.push(...found.filter((m): m is MailListItem => m !== null && (!opts.repliesOnly || (m.isReply && m.unread))));
+    pageToken = nextPageToken ?? undefined;
+  } while (opts.repliesOnly && matching.length < INBOX_PAGE_SIZE && nextPageToken && pagesRead < 5);
+
+  return { items: matching.sort((a, b) => b.at - a.at), nextPageToken };
 }
 
 /** Gmail's modify scope is required to update labels on a thread or message. */

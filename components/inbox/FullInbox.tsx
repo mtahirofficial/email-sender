@@ -5,6 +5,9 @@ import { AlertIcon, MarkReadIcon, PaperclipIcon, SpinnerIcon, StarIcon } from "@
 
 export type MailItem = { id: string; threadId: string; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number };
 
+type ReplyCache = { items: MailItem[]; next: string | null; knownIds: Set<string> };
+const replyCache = new Map<string, ReplyCache>();
+
 /** "Ann Lee <ann@x.com>" -> "Ann Lee" (or the address when there is no name) */
 export const senderName = (from: string) => from.replace(/<[^>]*>/, "").replace(/^["'\s]+|["'\s]+$/g, "") || from;
 export const senderAddress = (from: string) => (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
@@ -20,12 +23,14 @@ function when(at: number) {
  * including replies to emails that were not sent with Outbox. Gmail only moves forward page by page, so the
  * tokens of the pages already seen are remembered to allow "Newer".
  */
-export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { accountId: string; onOpen: (mail: MailItem) => void; refreshToken?: number }) {
+export default function FullInbox({ accountId, onOpen, refreshToken = 0, repliesOnly = false }: { accountId: string; onOpen: (mail: MailItem) => void; refreshToken?: number; repliesOnly?: boolean }) {
+  const cacheKey = `${accountId}:replies`;
+  const cached = repliesOnly ? replyCache.get(cacheKey) : undefined;
   const [tokens, setTokens] = useState<string[]>([""]); // tokens[i] is the token that loads page i
   const [page, setPage] = useState(0);
-  const [items, setItems] = useState<MailItem[] | null>(null);
-  const [next, setNext] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<MailItem[] | null>(() => cached?.items ?? null);
+  const [next, setNext] = useState<string | null>(() => cached?.next ?? null);
+  const [loading, setLoading] = useState(() => !cached);
   const [error, setError] = useState<string | null>(null);
   const [isGmailBusy, setIsGmailBusy] = useState(false);
   const [gmailRetryAt, setGmailRetryAt] = useState<number | null>(null);
@@ -36,12 +41,15 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { acc
   const [query, setQuery] = useState("");
   const lastRefreshToken = useRef(refreshToken);
   const gmailRetryTriggered = useRef(false);
+  const pageRef = useRef(page);
+  pageRef.current = page;
 
   const load = useCallback(
-    async (token: string, q: string) => {
-      setLoading(true);
+    async (token: string, q: string, onlyNew = false) => {
+      if (!onlyNew) setLoading(true);
       try {
         const params = new URLSearchParams({ account: accountId });
+        if (repliesOnly) params.set("replies", "1");
         if (token) params.set("page", token);
         if (q) params.set("q", q);
         const res = await fetch(`/api/inbox/mail?${params}`, { cache: "no-store" });
@@ -51,8 +59,33 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { acc
           gmailBusy: Boolean(data.gmailBusy),
           retryAfterSeconds: Number(data.retryAfterSeconds) || 0,
         });
-        setItems(data.items as MailItem[]);
-        setNext((data.nextPageToken as string | null) ?? null);
+        const loadedItems = data.items as MailItem[];
+        const nextToken = (data.nextPageToken as string | null) ?? null;
+        if (repliesOnly && onlyNew) {
+          const previous = replyCache.get(cacheKey) ?? { items: [], next: null, knownIds: new Set<string>() };
+          const additions = loadedItems.filter((item) => !previous.knownIds.has(item.id));
+          for (const item of loadedItems) previous.knownIds.add(item.id);
+          if (additions.length > 0) {
+            previous.items = [...additions, ...previous.items].sort((a, b) => b.at - a.at);
+            replyCache.set(cacheKey, previous);
+            if (pageRef.current === 0) {
+              setItems(previous.items);
+              setNext(previous.next);
+            }
+          }
+        } else {
+          setItems(loadedItems);
+          setNext(nextToken);
+          if (repliesOnly && !q) {
+            const previous = replyCache.get(cacheKey) ?? { items: [], next: null, knownIds: new Set<string>() };
+            for (const item of loadedItems) previous.knownIds.add(item.id);
+            if (!token) {
+              previous.items = loadedItems;
+              previous.next = nextToken;
+            }
+            replyCache.set(cacheKey, previous);
+          }
+        }
         setError(null);
         setIsGmailBusy(false);
         setGmailRetryAt(null);
@@ -73,10 +106,10 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { acc
           setGmailRetrySeconds(0);
         }
       } finally {
-        setLoading(false);
+        if (!onlyNew) setLoading(false);
       }
     },
-    [accountId]
+    [accountId, cacheKey, repliesOnly]
   );
 
   useEffect(() => {
@@ -97,17 +130,31 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { acc
 
   // a different mailbox or a new search starts again from the first page
   useEffect(() => {
+    if (repliesOnly && !query) {
+      const saved = replyCache.get(cacheKey);
+      if (saved) {
+        setTokens([""]);
+        setPage(0);
+        setItems(saved.items);
+        setNext(saved.next);
+        setError(null);
+        setLoading(false);
+        return;
+      }
+    }
     setTokens([""]);
     setPage(0);
     setItems(null);
     void load("", query);
-  }, [accountId, query, load]);
+  }, [accountId, cacheKey, query, load, repliesOnly]);
 
   useEffect(() => {
     if (lastRefreshToken.current === refreshToken) return;
     lastRefreshToken.current = refreshToken;
-    void load(tokens[page] ?? "", query);
-  }, [refreshToken, load, page, query, tokens]);
+    if (repliesOnly) {
+      if (!query) void load("", "", true);
+    } else void load(tokens[page] ?? "", query);
+  }, [refreshToken, load, page, query, repliesOnly, tokens]);
 
   function older() {
     if (!next) return;
@@ -117,6 +164,15 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { acc
   }
   function newer() {
     if (page === 0) return;
+    if (repliesOnly && page === 1) {
+      const saved = replyCache.get(cacheKey);
+      if (saved) {
+        setPage(0);
+        setItems(saved.items);
+        setNext(saved.next);
+        return;
+      }
+    }
     setPage(page - 1);
     void load(tokens[page - 1], query);
   }
@@ -220,7 +276,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { acc
 
       {items && (
         <ul className={`mt-3 max-h-[60vh] min-w-0 divide-y divide-line overflow-y-auto overscroll-contain pr-1 ${loading ? "opacity-60" : ""}`}>
-          {items.length === 0 && <li className="px-2 py-8 text-center text-sm text-ink-soft">{query ? "Nothing matches that search." : "The inbox is empty."}</li>}
+          {items.length === 0 && <li className="px-2 py-8 text-center text-sm text-ink-soft">{query ? "Nothing matches that search." : repliesOnly && next ? "No unread replies on this page. Continue to older messages to find more." : repliesOnly ? "No unread replies found in this Gmail inbox." : "The inbox is empty."}</li>}
           {items.map((m) => (
             <li key={m.id} className="flex items-center gap-1 rounded-lg hover:bg-mist">
               <button type="button" onClick={() => onOpen(m)} className="block min-w-0 flex-1 rounded-lg px-2 py-2.5 text-left">
@@ -244,7 +300,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { acc
         </ul>
       )}
 
-      {items && items.length > 0 && <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+      {items && (items.length > 0 || next) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         {pager}
         <p className="text-xs text-ink-soft">Use the envelope to mark a thread read, or the star to save a message.</p>
       </div>}

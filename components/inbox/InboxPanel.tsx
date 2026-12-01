@@ -185,6 +185,7 @@ export default function InboxPanel() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [mailOpen, setMailOpen] = useState<Item | null>(null); // a message opened from the full inbox
   const [fullInboxRefreshToken, setFullInboxRefreshToken] = useState(0);
+  const [repliesStarted, setRepliesStarted] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null); // which mailbox is open
@@ -207,15 +208,16 @@ export default function InboxPanel() {
         setSyncProblems(result.accounts.filter((a) => a.error).map((a) => ({ email: a.email, error: a.error! })));
         const fresh = result.accounts.reduce((n, a) => n + a.newReplies, 0);
         if (fresh > 0) toast.success(`${fresh} new repl${fresh === 1 ? "y" : "ies"}.`);
-        else if (force && !result.skipped) toast.info("No new replies.");
+        else if (force && !result.skipped && tab !== "replies") toast.info("No new replies.");
         await load();
+        if (repliesStarted) setFullInboxRefreshToken((token) => token + 1);
       } catch (err) {
         if (force) toast.error(err instanceof Error ? err.message : "Could not check for replies.");
       } finally {
         setSyncing(false);
       }
     },
-    [load, toast]
+    [load, repliesStarted, tab, toast]
   );
 
   // Load the list, then look for new replies now and every 2 minutes while the page is open.
@@ -258,10 +260,9 @@ export default function InboxPanel() {
     return followUpFilter === "scheduled" ? scheduled : !scheduled;
   });
   const hasNewDone = items.some((i) => i.reply_unseen);
-  const stats = (accountId: string) => {
-    const mine = (data?.items ?? []).filter((i) => i.account_id === accountId);
-    return { replies: mine.filter((i) => i.status === "replied" || i.reply_unseen).length, due: mine.filter((i) => i.followUpDue).length };
-  };
+  const stats = (accountId: string) => ({
+    due: (data?.items ?? []).filter((i) => i.account_id === accountId && i.followUpDue).length,
+  });
 
   function pick(id: string) {
     setAccountId(id);
@@ -356,11 +357,6 @@ export default function InboxPanel() {
                       {a.provider === "microsoft" ? "Outlook inbox not supported" : a.provider === "smtp" ? "SMTP is send-only" : !a.inbox_enabled ? "Not allowed yet" : s.due > 0 ? `${s.due} need a follow-up` : "Up to date"}
                     </span>
                   </span>
-                  {s.replies > 0 && (
-                    <span className="grid h-6 min-w-[24px] place-items-center rounded-full bg-accent px-1.5 text-xs font-semibold text-white" title="Replies waiting for an answer">
-                      {s.replies}
-                    </span>
-                  )}
                 </button>
               </li>
             );
@@ -405,10 +401,10 @@ export default function InboxPanel() {
                     type="button"
                     role="tab"
                     aria-selected={tab === t.key}
-                    onClick={() => setTab(t.key)}
+                    onClick={() => { setTab(t.key); if (t.key === "replies") setRepliesStarted(true); }}
                     className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium ${tab === t.key ? "border-accent bg-accent-soft text-accent-deep" : "border-line bg-white text-ink-soft hover:bg-mist"}`}
                   >
-                    {t.label}{t.key !== "all" && <span className="text-xs"> {counts[t.key]}</span>}
+                    {t.label}{t.key !== "all" && t.key !== "replies" && <span className="text-xs"> {counts[t.key]}</span>}
                     {t.key === "done" && hasNewDone && <span className="ml-1 inline-block h-2 w-2 rounded-full bg-accent" aria-label="New reply in Done" />}
                   </button>
                 ))}
@@ -447,7 +443,6 @@ export default function InboxPanel() {
               <div className="mt-4">
                 <FullInbox
                   accountId={selected.id}
-                  refreshToken={fullInboxRefreshToken}
                   onOpen={(m: MailItem) =>
                     setMailOpen({
                       id: `mail:${selected.id}:${m.threadId}`, // not an Outbox conversation: the id carries the account and the Gmail thread
@@ -471,7 +466,37 @@ export default function InboxPanel() {
               </div>
             )}
 
-            <ul className={`mt-4 min-w-0 divide-y divide-line  overscroll-contain pr-1 ${tab === "all" ? "hidden" : ""}`}>
+            {repliesStarted && selected && (
+              <div className={`mt-4 ${tab === "replies" ? "" : "hidden"}`}>
+                <FullInbox
+                  key={`replies-${selected.id}`}
+                  accountId={selected.id}
+                  refreshToken={fullInboxRefreshToken}
+                  repliesOnly
+                  onOpen={(m: MailItem) =>
+                    setMailOpen({
+                      id: `mail:${selected.id}:${m.threadId}`,
+                      account_id: selected.id,
+                      to_email: senderAddress(m.from),
+                      subject: m.subject || "(no subject)",
+                      sent_at: new Date(m.at).toISOString(),
+                      status: "replied",
+                      reply_from: m.from,
+                      reply_snippet: m.snippet,
+                      reply_at: new Date(m.at).toISOString(),
+                      follow_up_count: 0,
+                      followUpSending: false,
+                      followUpScheduledAt: null,
+                      ai_intent: null,
+                      ai_summary: null,
+                      followUpDue: false,
+                    })
+                  }
+                />
+              </div>
+            )}
+
+            <ul className={`mt-4 min-w-0 divide-y divide-line overscroll-contain pr-1 ${tab === "all" || tab === "replies" ? "hidden" : ""}`}>
               {/* <ul className={`mt-4 min-w-0 max-h-[60vh] divide-y divide-line overflow-y-auto overscroll-contain pr-1 ${tab === "all" ? "hidden" : ""}`}> */}
               {list.length === 0 && (
                 <li className="px-2 py-8 text-center text-sm text-ink-soft">

@@ -242,9 +242,9 @@ says "Sent". It is read from the database, so it survives a refresh. Run `supaba
 
 ## Inbox: replies and follow-ups (/inbox)
 
-Shows your Gmail inbox (tab "Full inbox": 50 messages a page, newest first, with search, including mail that was not sent
-with Outbox), replies to the emails Outbox sent (Gmail only for now), helps you understand each one and write the answer, and
-drafts follow-ups for emails nobody answered. Nothing is sent without you pressing Send; replies go out inside the same
+Shows your Gmail inbox (tab "Full inbox": newest first, with search, including mail that was not sent
+with Outbox) and unread Gmail reply threads (tab "Replies"). It helps you understand a thread and write an answer, and drafts
+follow-ups for emails Outbox sent that nobody answered. Nothing is sent without you pressing Send; replies go out inside the same
 Gmail conversation.
 
 1. Run `supabase/migrations_add_inbox.sql` in the Supabase SQL Editor (adds `conversations`, `inbox_settings`, `connected_accounts.inbox_enabled`).
