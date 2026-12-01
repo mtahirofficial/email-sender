@@ -87,9 +87,10 @@ function htmlToText(html: string) {
     .replace(/<(style|script)[\s\S]*?<\/\1>/gi, "")
     .replace(/<img\b[^>]*\balt\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/gi, (_m, doubleAlt: string, singleAlt: string) => `[image: ${doubleAlt ?? singleAlt}]`)
     .replace(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi, (_m, doubleHref: string, singleHref: string, bareHref: string, label: string) => {
-      const href = doubleHref ?? singleHref ?? bareHref;
-      const text = label.replace(/<[^>]+>/g, "").trim();
-      return href && text ? `${text} <${href}>` : text;
+      const href = (doubleHref ?? singleHref ?? bareHref).replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'");
+      const text = label.replace(/<[^>]+>/g, "").trim().replace(/[\[\]]/g, "");
+      if (!/^https?:\/\//i.test(href)) return text || href;
+      return text ? `[${text}](${href})` : href;
     })
     .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
     .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "_$2_")
@@ -245,6 +246,10 @@ export function messageContent(payload: Part): { text: string; quotedText?: stri
   if (htmlText) {
     const htmlContent = splitQuotedHtml(htmlText);
     if (htmlContent.quotedText) return { ...htmlContent, text: stripQuoted(htmlContent.text) };
+    // The plain MIME alternative often contains only a link's label (for
+    // example, "View invoice") and drops its destination. Keep HTML anchors
+    // as safe text links so the conversation renderer can make them clickable.
+    if (/<a\b[^>]*\bhref\s*=/i.test(htmlText)) return { text: stripQuoted(htmlContent.text) };
   }
   if (plainText) return splitQuotedPlain(plainText);
   return { text: stripQuoted(htmlToText(htmlText)) };
