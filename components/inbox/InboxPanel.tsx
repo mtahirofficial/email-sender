@@ -33,14 +33,13 @@ type Data = { settings: Settings; accounts: Account[]; items: Item[] };
 type Attachment = { id: string; filename: string; mimeType: string; size: number };
 type Message = { id: string; from: string; fromMe: boolean; at: number; text: string; quotedText?: string; unread: boolean; starred: boolean; attachments: Attachment[] };
 type Draft = { body: string; summary?: string; intent?: string; needsReply?: boolean };
-type Tab = "all" | "followup" | "waiting" | "done";
+type Tab = "all" | "followup" | "waiting";
 type FollowUpFilter = "all" | "scheduled" | "unscheduled";
 
 const TABS: { key: Tab; label: string }[] = [
   { key: "all", label: "Inbox" },
   { key: "followup", label: "Follow-up due" },
   { key: "waiting", label: "Waiting" },
-  { key: "done", label: "Done" },
 ];
 const INTENT: Record<string, string> = {
   interested: "Interested",
@@ -52,7 +51,7 @@ const INTENT: Record<string, string> = {
 };
 
 const inTab = (item: Item, tab: Tab) =>
-  tab === "all" ? false : tab === "followup" ? item.followUpDue : tab === "waiting" ? item.status === "waiting" && !item.followUpDue : ["answered", "bounced", "closed"].includes(item.status);
+  tab === "all" ? false : tab === "followup" ? item.followUpDue : item.status === "waiting" && !item.followUpDue;
 
 function ago(iso: string | null) {
   if (!iso) return "";
@@ -184,6 +183,8 @@ export default function InboxPanel() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [mailOpen, setMailOpen] = useState<Item | null>(null); // a message opened from the full inbox
   const [fullInboxRefreshToken, setFullInboxRefreshToken] = useState(0);
+  const [readThreadId, setReadThreadId] = useState<string | null>(null);
+  const [readThreadVersion, setReadThreadVersion] = useState(0);
   const [inboxStarted, setInboxStarted] = useState(true);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
@@ -257,7 +258,6 @@ export default function InboxPanel() {
     const scheduled = item.followUpSending || Boolean(item.followUpScheduledAt);
     return followUpFilter === "scheduled" ? scheduled : !scheduled;
   });
-  const hasNewDone = items.some((i) => i.reply_unseen);
   const stats = (accountId: string) => ({
     due: (data?.items ?? []).filter((i) => i.account_id === accountId && i.followUpDue).length,
   });
@@ -403,7 +403,6 @@ export default function InboxPanel() {
                     className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium ${tab === t.key ? "border-accent bg-accent-soft text-accent-deep" : "border-line bg-white text-ink-soft hover:bg-mist"}`}
                   >
                     {t.label}{t.key !== "all" && <span className="text-xs"> {counts[t.key]}</span>}
-                    {t.key === "done" && hasNewDone && <span className="ml-1 inline-block h-2 w-2 rounded-full bg-accent" aria-label="New reply in Done" />}
                   </button>
                 ))}
               </div>
@@ -443,6 +442,8 @@ export default function InboxPanel() {
                   key={`inbox-${selected.id}`}
                   accountId={selected.id}
                   refreshToken={fullInboxRefreshToken}
+                  readThreadId={readThreadId}
+                  readThreadVersion={readThreadVersion}
                   onOpen={(m: MailItem) =>
                     setMailOpen({
                       id: `mail:${selected.id}:${m.threadId}`, // not an Outbox conversation: the id carries the account and the Gmail thread
@@ -506,7 +507,13 @@ export default function InboxPanel() {
       </div>
 
       {mailOpen && (
-        <Conversation key={mailOpen.id} item={mailOpen} onDraft={() => { }} onClose={() => setMailOpen(null)} onChanged={async () => { setFullInboxRefreshToken((token) => token + 1); }} />
+        <Conversation key={mailOpen.id} item={mailOpen} onDraft={() => { }} onClose={() => setMailOpen(null)} onChanged={async (sent, thread) => {
+          if (sent && thread) {
+            setReadThreadId(thread);
+            setReadThreadVersion((version) => version + 1);
+          }
+          setFullInboxRefreshToken((token) => token + 1);
+        }} />
       )}
 
       {opened && (
@@ -516,8 +523,12 @@ export default function InboxPanel() {
           draft={drafts[opened.id]}
           onDraft={(d) => setDrafts((m) => ({ ...m, [opened.id]: d }))}
           onClose={() => setOpenId(null)}
-          onChanged={async (sent) => {
+          onChanged={async (sent, thread) => {
             if (sent) setDrafts((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== opened.id)));
+            if (sent && thread) {
+              setReadThreadId(thread);
+              setReadThreadVersion((version) => version + 1);
+            }
             await load();
           }}
         />
@@ -570,7 +581,7 @@ function Conversation({
   draft?: Draft;
   onDraft: (d: Draft) => void;
   onClose: () => void;
-  onChanged: (sent: boolean) => Promise<void>;
+  onChanged: (sent: boolean, threadId?: string) => Promise<void>;
 }) {
   const toast = useToast();
   useScrollLock(); // the page behind the conversation does not scroll while it is open
@@ -679,7 +690,7 @@ function Conversation({
       } catch {
         // Sending has already succeeded; keep the conversation open if refresh is delayed.
       }
-      await onChanged(true);
+      await onChanged(true, threadId ?? undefined);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not send.");
       setBusy("");

@@ -420,7 +420,7 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
   // Sending a reply should clear unread state on the Gmail thread as well as in Outbox.
   // Do this only for replies, and never turn a successful send into a failed request
   // if Gmail's label update happens to fail.
-  if (kind === "reply" && messages.some((message) => message.labelIds.includes("UNREAD"))) {
+  if (kind === "reply") {
     try {
       await markThreadRead(ctx.accessToken, target.threadId);
     } catch (err) {

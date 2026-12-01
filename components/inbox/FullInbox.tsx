@@ -23,7 +23,7 @@ function when(at: number) {
  * including replies to emails that were not sent with Outbox. Gmail only moves forward page by page, so the
  * tokens of the pages already seen are remembered to allow "Newer".
  */
-export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { accountId: string; onOpen: (mail: MailItem) => void; refreshToken?: number }) {
+export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThreadId = null, readThreadVersion = 0 }: { accountId: string; onOpen: (mail: MailItem) => void; refreshToken?: number; readThreadId?: string | null; readThreadVersion?: number }) {
   const cacheKey = `${accountId}:inbox`;
   const cached = inboxCache.get(cacheKey);
   const [tokens, setTokens] = useState<string[]>([""]); // tokens[i] is the token that loads page i
@@ -151,6 +151,19 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0 }: { acc
     lastRefreshToken.current = refreshToken;
     if (!query) void load("", "", true);
   }, [refreshToken, load, query]);
+
+  // A successful reply marks its Gmail thread read. Apply that result to the
+  // cached full-inbox list too; the background unread-only scan cannot return
+  // the now-read thread, so it cannot correct a cached unread badge itself.
+  useEffect(() => {
+    if (!readThreadId) return;
+    const saved = inboxCache.get(cacheKey);
+    if (saved) {
+      saved.items = saved.items.map((item) => item.threadId === readThreadId ? { ...item, unread: false } : item);
+      inboxCache.set(cacheKey, saved);
+    }
+    setItems((current) => current?.map((item) => item.threadId === readThreadId ? { ...item, unread: false } : item) ?? null);
+  }, [cacheKey, readThreadId, readThreadVersion]);
 
   function older() {
     if (!next) return;
