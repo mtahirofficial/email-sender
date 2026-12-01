@@ -1,4 +1,4 @@
-import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+import { CONTACT_EMAIL, ORGANIZATION_TELEPHONE, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const ORG_ID = `${SITE_URL}/#organization`;
 export const WEBSITE_ID = `${SITE_URL}/#website`;
@@ -7,9 +7,24 @@ export function organizationNode() {
   return {
     "@type": "Organization",
     "@id": ORG_ID,
-    name: SITE_NAME,
-    url: SITE_URL,
-    logo: { "@type": "ImageObject", url: `${SITE_URL}/icon-512.png`, width: 512, height: 512 },
+    name: "LogicsArcade",
+    alternateName: SITE_NAME,
+    url: "https://logicsarcade.com",
+    email: CONTACT_EMAIL || "info@logicsarcade.com",
+    sameAs: [
+      "https://logicsarcade.com",
+      "https://www.linkedin.com/company/logicsarcade",
+      "https://facebook.com/logicsarcade",
+      "https://apps.shopify.com/partners/logicsarcade",
+    ],
+    ...(ORGANIZATION_TELEPHONE ? { telephone: ORGANIZATION_TELEPHONE } : {}),
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer support",
+      email: CONTACT_EMAIL || "info@logicsarcade.com",
+      ...(ORGANIZATION_TELEPHONE ? { telephone: ORGANIZATION_TELEPHONE } : {}),
+      url: `${SITE_URL}/contact`,
+    },
   };
 }
 

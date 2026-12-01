@@ -1,0 +1,18 @@
+# Outbox
+
+Outbox is an email sending service operated by LogicsArcade. Connect Gmail, Outlook, or an SMTP mailbox to send individual emails from your own address. Each recipient gets a separate message; sending limits depend on the connected mail provider.
+
+## Key pages
+- Home: https://outbox.logicsarcade.com/
+- About: https://outbox.logicsarcade.com/about
+- Contact: https://outbox.logicsarcade.com/contact
+- Blog: https://outbox.logicsarcade.com/blog
+- Privacy: https://outbox.logicsarcade.com/privacy
+- Terms: https://outbox.logicsarcade.com/terms
+- Markdown homepage: https://outbox.logicsarcade.com/agent-markdown
+
+## Contact
+Use the contact page for support: https://outbox.logicsarcade.com/contact
+
+## Usage
+Public pages may be indexed for search. Do not use this site's content to train AI models.

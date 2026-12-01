@@ -2,6 +2,7 @@ import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
 import GetStartedLink from "@/components/GetStartedLink";
 import SiteFooter from "@/components/marketing/SiteFooter";
+import WebMcpRegistration from "@/components/marketing/WebMcpRegistration";
 import { CheckIcon, InboxIcon, LockIcon, MailIcon, SendIcon, ShieldIcon, UsersIcon } from "@/components/icons";
 import JsonLd from "@/components/JsonLd";
 import { ORG_ID, graph, organizationNode, webPageNode, websiteNode } from "@/lib/jsonld";
@@ -156,6 +157,7 @@ function LetterMock() {
 export default function Landing() {
   return (
     <>
+      <WebMcpRegistration />
       <JsonLd data={jsonLd} />
       <SiteHeader />
 

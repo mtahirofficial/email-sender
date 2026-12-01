@@ -8,6 +8,8 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:30
 
 /** Shown on the legal pages when set (add NEXT_PUBLIC_CONTACT_EMAIL in your hosting environment variables). */
 export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "";
+/** Optional public support telephone. Set only to a number customers can call. */
+export const ORGANIZATION_TELEPHONE = process.env.NEXT_PUBLIC_ORGANIZATION_TELEPHONE || "";
 
 export const LEGAL_UPDATED = "October 15, 2026";
 

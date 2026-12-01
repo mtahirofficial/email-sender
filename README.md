@@ -200,11 +200,14 @@ installs). No new environment variables are needed — it reuses
 - **Legal pages.** `/privacy` and `/terms` ship with production-ready
   copy that matches what the app really does. Have a lawyer review them for
   your jurisdiction, and set `NEXT_PUBLIC_CONTACT_EMAIL` so a contact address
-  appears. Google's OAuth verification asks for a homepage and privacy policy.
+  appears. Set `NEXT_PUBLIC_ORGANIZATION_TELEPHONE` only when you have a public
+  support phone number to publish. Google's OAuth verification asks for a homepage and privacy policy.
 - **Technical SEO.** Per-page title and meta description, Open Graph and
   Twitter cards, canonical URLs, generated social image
   (`/opengraph-image`), `robots.txt`, `sitemap.xml`, web manifest, SVG icon,
   and JSON-LD (WebSite, SoftwareApplication, FAQPage) on the landing page.
+  Agent resources include `/llms.txt`, a Markdown homepage alternate, WebMCP
+  read-only tools, and an MCP Server Card at `/.well-known/mcp/server-card.json`.
   Signed-in screens are `noindex`.
 - **After deploying**, submit `https://YOUR-DOMAIN/sitemap.xml` in Google
   Search Console and run the landing page through PageSpeed Insights.

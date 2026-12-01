@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/icons";
-import { SITE_NAME } from "@/lib/site";
+import { CONTACT_EMAIL, SITE_NAME } from "@/lib/site";
 
 export default function SiteFooter() {
   return (
@@ -17,12 +17,18 @@ export default function SiteFooter() {
         </div>
 
         <nav aria-label="Footer" className="flex flex-wrap gap-x-2 gap-y-1 text-sm">
+          <Link href="/about" className="btn-ghost">About</Link>
           <Link href="/blog" className="btn-ghost">Blog</Link>
           <Link href="/contact" className="btn-ghost">Contact</Link>
           <Link href="/privacy" className="btn-ghost">Privacy Policy</Link>
           <Link href="/terms" className="btn-ghost">Terms of Service</Link>
         </nav>
       </div>
+      {CONTACT_EMAIL && (
+        <div className="border-t border-line px-4 py-4 text-sm text-ink-soft sm:px-6">
+          Email: <a href={`mailto:${CONTACT_EMAIL}`} className="text-accent-deep underline underline-offset-2">{CONTACT_EMAIL}</a>
+        </div>
+      )}
       <div className="border-t border-line">
         <p className="w-full px-4 py-5 text-xs text-ink-soft sm:px-6">
           &copy; {new Date().getFullYear()} {SITE_NAME}. Gmail is a trademark of Google LLC. Outlook and
