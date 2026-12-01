@@ -242,8 +242,8 @@ says "Sent". It is read from the database, so it survives a refresh. Run `supaba
 
 ## Inbox: replies and follow-ups (/inbox)
 
-Shows your Gmail inbox (tab "Full inbox": newest first, with search, including mail that was not sent
-with Outbox) and unread Gmail reply threads (tab "Replies"). It helps you understand a thread and write an answer, and drafts
+Shows your Gmail inbox (tab "Inbox": newest first, with search, including mail that was not sent
+with Outbox). It helps you understand a thread and write an answer, and drafts
 follow-ups for emails Outbox sent that nobody answered. Nothing is sent without you pressing Send; replies go out inside the same
 Gmail conversation.
 
