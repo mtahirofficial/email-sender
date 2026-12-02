@@ -31,7 +31,7 @@ type Account = { id: string; email: string; provider: string; inbox_enabled: boo
 type Settings = { follow_up_after_days: number; max_follow_ups: number; instructions: string; last_sync_at: string | null };
 type Data = { settings: Settings; accounts: Account[]; items: Item[] };
 type Attachment = { id: string; filename: string; mimeType: string; size: number };
-type Message = { id: string; from: string; fromMe: boolean; at: number; text: string; quotedText?: string; unread: boolean; starred: boolean; attachments: Attachment[] };
+type Message = { id: string; from: string; fromMe: boolean; at: number; text: string; html?: string; quotedText?: string; unread: boolean; starred: boolean; attachments: Attachment[] };
 type Draft = { body: string; summary?: string; intent?: string; needsReply?: boolean };
 type Tab = "all" | "followup" | "waiting";
 type FollowUpFilter = "all" | "scheduled" | "unscheduled";
@@ -132,6 +132,80 @@ function FormattedEmail({ text }: { text: string }) {
       ))}
     </div>
   );
+}
+
+const EMAIL_TAGS = new Set([
+  "A", "B", "BLOCKQUOTE", "BR", "CODE", "DEL", "DIV", "EM", "H1", "H2", "H3", "H4", "H5", "H6", "HR",
+  "I", "LI", "OL", "P", "PRE", "S", "SMALL", "SPAN", "STRONG", "SUB", "SUP", "TABLE", "TBODY", "TD", "TH", "THEAD", "TR", "U", "UL",
+]);
+const DROP_TAGS = new Set(["IFRAME", "OBJECT", "SCRIPT", "STYLE", "SVG", "FORM", "VIDEO", "AUDIO", "CANVAS"]);
+const EMAIL_STYLES = new Set([
+  "background-color", "border", "border-bottom", "border-collapse", "border-color", "border-left", "border-radius", "border-right", "border-spacing", "border-style", "border-top", "border-width",
+  "color", "font-family", "font-size", "font-style", "font-weight", "height", "line-height", "list-style-type", "margin", "margin-bottom", "margin-left", "margin-right", "margin-top",
+  "max-width", "padding", "padding-bottom", "padding-left", "padding-right", "padding-top", "text-align", "text-decoration", "vertical-align", "white-space", "width",
+]);
+
+function sanitizeEmailHtml(source: string) {
+  // Drop remote media and active content before parsing, so rendering a message
+  // cannot execute scripts or load tracking pixels from the sender's HTML.
+  const inertSource = source
+    .replace(/<(script|style|iframe|object|embed|svg|form|video|audio|canvas)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<(img|iframe|object|embed|link|meta|source|video|audio|canvas)\b[^>]*\/?\s*>/gi, "")
+    .replace(/\sstyle\s*=\s*(["'])[^"']*url\s*\([^"']*\)[^"']*\1/gi, "");
+  const parsed = new DOMParser().parseFromString(inertSource, "text/html");
+  const output = document.createElement("div");
+  const copyChildren = (from: ParentNode, to: ParentNode) => {
+    for (const node of Array.from(from.childNodes)) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        to.appendChild(document.createTextNode(node.textContent ?? ""));
+        continue;
+      }
+      if (!(node instanceof Element)) continue;
+      if (DROP_TAGS.has(node.tagName)) continue;
+      if (!EMAIL_TAGS.has(node.tagName)) {
+        copyChildren(node, to);
+        continue;
+      }
+      const clean = document.createElement(node.tagName.toLowerCase());
+      for (const attr of Array.from(node.attributes)) {
+        const name = attr.name.toLowerCase();
+        if (name === "style") {
+          const styleSource = document.createElement("span");
+          styleSource.setAttribute("style", attr.value);
+          const styles = Array.from(styleSource.style)
+            .filter((property) => EMAIL_STYLES.has(property) && !/url\s*\(|expression|javascript:|[{}]/i.test(styleSource.style.getPropertyValue(property)))
+            .map((property) => `${property}: ${styleSource.style.getPropertyValue(property).trim()}`);
+          if (styles.length) clean.setAttribute("style", styles.join("; "));
+        } else if (["title", "align", "border", "colspan", "rowspan", "width", "height"].includes(name) && !/^on/i.test(name)) {
+          clean.setAttribute(name, attr.value.slice(0, 300));
+        } else if (node.tagName === "A" && name === "href") {
+          try {
+            const url = new URL(attr.value);
+            if (["http:", "https:", "mailto:", "tel:"].includes(url.protocol)) clean.setAttribute("href", url.href);
+          } catch {
+            // Invalid and relative destinations are left out.
+          }
+        }
+      }
+      if (node.tagName === "A" && clean.hasAttribute("href")) {
+        clean.setAttribute("target", "_blank");
+        clean.setAttribute("rel", "noopener noreferrer nofollow");
+      }
+      copyChildren(node, clean);
+      to.appendChild(clean);
+    }
+  };
+  copyChildren(parsed.body, output);
+  return output.innerHTML;
+}
+
+function FormattedHtmlEmail({ html, text }: { html: string; text: string }) {
+  const [safeHtml, setSafeHtml] = useState("");
+  useEffect(() => {
+    setSafeHtml(sanitizeEmailHtml(html));
+  }, [html]);
+  if (!safeHtml) return <FormattedEmail text={text} />;
+  return <div className="email-html-body break-words leading-relaxed" dangerouslySetInnerHTML={{ __html: safeHtml }} />;
 }
 
 function QuotedMessage({ text }: { text: string }) {
@@ -747,7 +821,7 @@ function Conversation({
                 <button type="button" onClick={() => void updateMail(m.starred ? "unstar" : "star", m.id)} disabled={busy !== ""} aria-label={`${m.starred ? "Remove star from" : "Star"} message`} className={`icon-action h-7 w-7 ${m.starred ? "text-amber-500" : ""}`}><StarIcon className="h-4 w-4" /></button>
               </div>
               {m.quotedText && <QuotedMessage text={m.quotedText} />}
-              <FormattedEmail text={m.text} />
+              {m.html ? <FormattedHtmlEmail html={m.html} text={m.text} /> : <FormattedEmail text={m.text} />}
               {m.attachments.length > 0 && (
                 <div className="mt-3 space-y-2 border-t border-current/10 pt-3">
                   <p className="text-xs font-semibold opacity-75">Attachments ({m.attachments.length})</p>

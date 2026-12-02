@@ -123,7 +123,7 @@ function tagEnd(html: string, tag: string, start: number) {
   return -1;
 }
 
-function splitQuotedHtml(html: string): { text: string; quotedText?: string } {
+function splitQuotedHtml(html: string): { text: string; html: string; quotedText?: string } {
   const blockquote = /<blockquote\b[^>]*\btype\s*=\s*["']cite["'][^>]*>/i.exec(html);
   if (blockquote) {
     const end = tagEnd(html, "blockquote", blockquote.index);
@@ -136,7 +136,7 @@ function splitQuotedHtml(html: string): { text: string; quotedText?: string } {
       const quoteStart = lastAttribution?.index ?? blockquote.index;
       const quoteHtml = html.slice(quoteStart, end);
       const bodyHtml = `${html.slice(0, quoteStart)}${html.slice(end)}`;
-      return { text: htmlToText(bodyHtml).trim(), quotedText: htmlToText(quoteHtml).trim() || undefined };
+      return { text: htmlToText(bodyHtml).trim(), html: bodyHtml, quotedText: htmlToText(quoteHtml).trim() || undefined };
     }
   }
 
@@ -146,13 +146,14 @@ function splitQuotedHtml(html: string): { text: string; quotedText?: string } {
     /<div\b[^>]*\bclass\s*=\s*["'][^"']*\byahoo_quoted\b[^"']*["'][^>]*>/i,
   ];
   const marker = markers.map((regex) => regex.exec(html)).filter((x): x is RegExpExecArray => Boolean(x)).sort((a, b) => a.index - b.index)[0];
-  if (!marker) return { text: htmlToText(html).trim() };
+  if (!marker) return { text: htmlToText(html).trim(), html };
   const tag = /^<([a-z]+)/i.exec(marker[0])?.[1] ?? "div";
   const end = tagEnd(html, tag, marker.index);
-  if (end < 0) return { text: htmlToText(html).trim() };
+  if (end < 0) return { text: htmlToText(html).trim(), html };
   const quoteStart = marker.index;
   return {
     text: htmlToText(`${html.slice(0, quoteStart)}${html.slice(end)}`).trim(),
+    html: `${html.slice(0, quoteStart)}${html.slice(end)}`,
     quotedText: htmlToText(html.slice(quoteStart, end)).trim() || undefined,
   };
 }
@@ -235,8 +236,8 @@ function collect(part: Part, kind: "text/plain" | "text/html", out: string[]) {
   for (const child of part.parts ?? []) collect(child, kind, out);
 }
 
-/** Readable text of a message: the plain part if there is one, otherwise the HTML with tags removed. */
-export function messageContent(payload: Part): { text: string; quotedText?: string } {
+/** Readable text plus the original HTML alternative for safely formatted Inbox display. */
+export function messageContent(payload: Part): { text: string; html?: string; quotedText?: string } {
   const plain: string[] = [];
   collect(payload, "text/plain", plain);
   const html: string[] = [];
@@ -246,10 +247,7 @@ export function messageContent(payload: Part): { text: string; quotedText?: stri
   if (htmlText) {
     const htmlContent = splitQuotedHtml(htmlText);
     if (htmlContent.quotedText) return { ...htmlContent, text: stripQuoted(htmlContent.text) };
-    // The plain MIME alternative often contains only a link's label (for
-    // example, "View invoice") and drops its destination. Keep HTML anchors
-    // as safe text links so the conversation renderer can make them clickable.
-    if (/<a\b[^>]*\bhref\s*=/i.test(htmlText)) return { text: stripQuoted(htmlContent.text) };
+    return { ...htmlContent, text: stripQuoted(htmlContent.text) };
   }
   if (plainText) return splitQuotedPlain(plainText);
   return { text: stripQuoted(htmlToText(htmlText)) };
@@ -294,6 +292,7 @@ export type ThreadMessage = {
   references: string;
   text?: string;
   quotedText?: string;
+  html?: string;
   attachments?: ThreadAttachment[];
 };
 
@@ -311,7 +310,10 @@ function toMessage(raw: RawMessage, withText: boolean, withAttachmentData = fals
     subject: decodeMimeWords(h("Subject")),
     messageId: h("Message-ID") || h("Message-Id"),
     references: h("References"),
-    ...(withText && raw.payload ? { ...messageContent(raw.payload), attachments: attachmentList(raw.payload, withAttachmentData) } : {}),
+    ...(withText && raw.payload ? {
+      ...messageContent(raw.payload),
+      attachments: attachmentList(raw.payload, withAttachmentData),
+    } : {}),
   };
 }
 
