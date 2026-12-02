@@ -746,6 +746,7 @@ function Conversation({
     try {
       const d = await post<Draft>("/api/inbox/draft", { ...target, kind, ...(instruction ? { instruction } : {}) });
       if (!instruction) setInfo(d.summary || d.intent ? { summary: d.summary, intent: d.intent } : null);
+      else setInfo(null);
       if (d.needsReply === false) {
         setText("");
         setShowDraftInfo(false);
@@ -938,7 +939,7 @@ function Conversation({
               <div className="mb-4 flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <h2 id="own-prompt-title" className="font-serif text-xl">Write with your prompt</h2>
-                  <p className="mt-1 text-sm text-ink-soft">Tell the AI what you want to say. It will use the conversation for context.</p>
+                  <p className="mt-1 text-sm text-ink-soft">Your instruction controls the message. The conversation is context only; the AI replies to it only if you ask.</p>
                 </div>
                 <ReplyInfoTip className="mt-0.5" />
                 <button type="button" onClick={() => setPromptOpen(false)} aria-label="Close prompt" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-mist hover:text-ink"><XIcon className="h-4 w-4" /></button>
