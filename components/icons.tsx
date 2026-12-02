@@ -166,6 +166,16 @@ export const ChevronDownIcon = ({ className }: IconProps) => (
     <path d="m6 9 6 6 6-6" />
   </Svg>
 );
+export const ChevronLeftIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="m15 18-6-6 6-6" />
+  </Svg>
+);
+export const ChevronRightIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="m9 18 6-6-6-6" />
+  </Svg>
+);
 export const SettingsIcon = ({ className }: IconProps) => (
   <Svg className={className}>
     <path d="M4 6h16M4 12h16M4 18h16" />

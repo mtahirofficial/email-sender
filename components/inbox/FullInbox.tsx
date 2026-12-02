@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertIcon, MarkReadIcon, PaperclipIcon, SpinnerIcon, StarIcon } from "@/components/icons";
+import { AlertIcon, ChevronLeftIcon, ChevronRightIcon, MarkReadIcon, PaperclipIcon, SpinnerIcon, StarIcon } from "@/components/icons";
 
 export type MailItem = { id: string; threadId: string; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number };
 
 type InboxCache = { items: MailItem[]; next: string | null; knownIds: Set<string> };
+export type ReadFilter = "all" | "unread" | "read";
 const inboxCache = new Map<string, InboxCache>();
 
 /** "Ann Lee <ann@x.com>" -> "Ann Lee" (or the address when there is no name) */
@@ -23,7 +24,7 @@ function when(at: number) {
  * including replies to emails that were not sent with Outbox. Gmail only moves forward page by page, so the
  * tokens of the pages already seen are remembered to allow "Newer".
  */
-export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThreadId = null, readThreadVersion = 0 }: { accountId: string; onOpen: (mail: MailItem) => void; refreshToken?: number; readThreadId?: string | null; readThreadVersion?: number }) {
+export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThreadId = null, readThreadVersion = 0, readFilter }: { accountId: string; onOpen: (mail: MailItem) => void; refreshToken?: number; readThreadId?: string | null; readThreadVersion?: number; readFilter: ReadFilter }) {
   const cacheKey = `${accountId}:inbox`;
   const cached = inboxCache.get(cacheKey);
   const [tokens, setTokens] = useState<string[]>([""]); // tokens[i] is the token that loads page i
@@ -39,10 +40,14 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
+  // The read filter only narrows messages already loaded into this list.
+  // Gmail requests remain tied to search, paging, and background refreshes.
+  const gmailQuery = query.trim();
   const lastRefreshToken = useRef(refreshToken);
   const gmailRetryTriggered = useRef(false);
   const pageRef = useRef(page);
   pageRef.current = page;
+  const visibleItems = items?.filter((item) => readFilter === "all" || item.unread === (readFilter === "unread")) ?? null;
 
   const load = useCallback(
     async (token: string, q: string, onlyNew = false) => {
@@ -120,17 +125,17 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
       if (remaining === 0 && !gmailRetryTriggered.current) {
         gmailRetryTriggered.current = true;
         setGmailRetryAt(null);
-        void load(tokens[page] ?? "", query);
+        void load(tokens[page] ?? "", gmailQuery);
       }
     };
     updateCountdown();
     const timer = setInterval(updateCountdown, 250);
     return () => clearInterval(timer);
-  }, [gmailRetryAt, load, page, query, tokens]);
+  }, [gmailRetryAt, gmailQuery, load, page, tokens]);
 
   // a different mailbox or a new search starts again from the first page
   useEffect(() => {
-    const saved = !query ? inboxCache.get(cacheKey) : undefined;
+    const saved = !gmailQuery ? inboxCache.get(cacheKey) : undefined;
     if (saved) {
       setTokens([""]);
       setPage(0);
@@ -143,14 +148,15 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
     setTokens([""]);
     setPage(0);
     setItems(null);
-    void load("", query);
-  }, [accountId, cacheKey, query, load]);
+    void load("", gmailQuery);
+  }, [accountId, cacheKey, gmailQuery, load]);
 
   useEffect(() => {
     if (lastRefreshToken.current === refreshToken) return;
     lastRefreshToken.current = refreshToken;
-    if (!query) void load("", "", true);
-  }, [refreshToken, load, query]);
+    if (!gmailQuery) void load("", "", true);
+    else void load("", gmailQuery);
+  }, [refreshToken, load, gmailQuery]);
 
   // A successful reply marks its Gmail thread read. Apply that result to the
   // cached full-inbox list too; the background unread-only scan cannot return
@@ -169,11 +175,11 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
     if (!next) return;
     setTokens((t) => [...t.slice(0, page + 1), next]);
     setPage(page + 1);
-    void load(next, query);
+    void load(next, gmailQuery);
   }
   function newer() {
     if (page === 0) return;
-    if (page === 1) {
+    if (page === 1 && !gmailQuery) {
       const saved = inboxCache.get(cacheKey);
       if (saved) {
         setPage(0);
@@ -183,7 +189,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
       }
     }
     setPage(page - 1);
-    void load(tokens[page - 1], query);
+    void load(tokens[page - 1], gmailQuery);
   }
 
   async function updateMessage(mail: MailItem, action: "mark-read" | "star" | "unstar") {
@@ -200,7 +206,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
         if (data.needsPermission) setNeedsPermission(true);
         throw new Error(typeof data.error === "string" ? data.error : "Could not update this message.");
       }
-      await load(tokens[page] ?? "", query);
+      await load(tokens[page] ?? "", gmailQuery);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update this message.");
     } finally {
@@ -210,12 +216,12 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
 
   const pager = (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" onClick={newer} disabled={page === 0 || loading} className="btn-secondary min-h-[36px] px-3 text-xs">
-        Newer
+      <button type="button" onClick={newer} disabled={page === 0 || loading} aria-label="Newer messages" title="Newer messages" className="icon-action h-9 w-9">
+        <ChevronLeftIcon className="h-4 w-4" />
       </button>
-      <span className="text-xs text-ink-soft">{items && items.length > 0 ? `${items.length} threads` : "No threads"}</span>
-      <button type="button" onClick={older} disabled={!next || loading} className="btn-secondary min-h-[36px] px-3 text-xs">
-        Older
+      <span className="text-xs text-ink-soft">{visibleItems && visibleItems.length > 0 ? `${visibleItems.length} threads` : "No threads"}</span>
+      <button type="button" onClick={older} disabled={!next || loading} aria-label="Older messages" title="Older messages" className="icon-action h-9 w-9">
+        <ChevronRightIcon className="h-4 w-4" />
       </button>
       {loading && <SpinnerIcon className="h-4 w-4" />}
     </div>
@@ -285,8 +291,8 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
 
       {items && (
         <ul className={`mt-3 max-h-[60vh] min-w-0 divide-y divide-line overflow-y-auto overscroll-contain pr-1 ${loading ? "opacity-60" : ""}`}>
-          {items.length === 0 && <li className="px-2 py-8 text-center text-sm text-ink-soft">{query ? "Nothing matches that search." : "The inbox is empty."}</li>}
-          {items.map((m) => (
+          {visibleItems?.length === 0 && <li className="px-2 py-8 text-center text-sm text-ink-soft">{gmailQuery ? "No messages match these filters." : "The inbox is empty."}</li>}
+          {visibleItems?.map((m) => (
             <li key={m.id} className="flex items-center gap-1 rounded-lg hover:bg-mist">
               <button type="button" onClick={() => onOpen(m)} className="block min-w-0 flex-1 rounded-lg px-2 py-2.5 text-left">
                 <div className="flex items-center gap-x-3">

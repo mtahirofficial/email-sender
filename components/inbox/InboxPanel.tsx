@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AlertIcon, CheckIcon, DownloadIcon, ExternalLinkIcon, InfoIcon, MarkReadIcon, PaperclipIcon, RefreshIcon, SettingsIcon, SparkleIcon, SpinnerIcon, StarIcon, XIcon } from "@/components/icons";
 import { useToast } from "@/components/Toaster";
 import { useScrollLock } from "@/components/useScrollLock";
-import FullInbox, { senderAddress, type MailItem } from "@/components/inbox/FullInbox";
+import FullInbox, { senderAddress, type MailItem, type ReadFilter } from "@/components/inbox/FullInbox";
 
 type Status = "waiting" | "replied" | "answered" | "bounced" | "closed";
 type Item = {
@@ -259,6 +259,7 @@ export default function InboxPanel() {
   const [fullInboxRefreshToken, setFullInboxRefreshToken] = useState(0);
   const [readThreadId, setReadThreadId] = useState<string | null>(null);
   const [readThreadVersion, setReadThreadVersion] = useState(0);
+  const [readFilter, setReadFilter] = useState<ReadFilter>("all");
   const [inboxStarted, setInboxStarted] = useState(true);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
@@ -504,6 +505,21 @@ export default function InboxPanel() {
                     {syncing ? <SpinnerIcon /> : <RefreshIcon className="h-4 w-4" />}
                   </button>
                 )}
+                {tab === "all" && (
+                  <div role="group" aria-label="Filter by read status" className="inline-flex min-h-[40px] shrink-0 items-center rounded-lg border border-line bg-mist p-1">
+                    {(["all", "unread", "read"] as const).map((filter) => (
+                      <button
+                        key={filter}
+                        type="button"
+                        onClick={() => setReadFilter(filter)}
+                        aria-pressed={readFilter === filter}
+                        className={`min-h-8 rounded-md px-2.5 text-sm font-medium ${readFilter === filter ? "bg-white text-accent-deep shadow-sm" : "text-ink-soft hover:text-ink"}`}
+                      >
+                        {filter === "all" ? "All" : filter === "unread" ? "Unread" : "Read"}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <Link href="/settings#inbox" className="icon-action" aria-label="Inbox settings">
                   <SettingsIcon className="h-4 w-4" />
                 </Link>
@@ -518,6 +534,7 @@ export default function InboxPanel() {
                   refreshToken={fullInboxRefreshToken}
                   readThreadId={readThreadId}
                   readThreadVersion={readThreadVersion}
+                  readFilter={readFilter}
                   onOpen={(m: MailItem) =>
                     setMailOpen({
                       id: `mail:${selected.id}:${m.threadId}`, // not an Outbox conversation: the id carries the account and the Gmail thread
