@@ -32,6 +32,7 @@ type Settings = { follow_up_after_days: number; max_follow_ups: number; instruct
 type Data = { settings: Settings; accounts: Account[]; items: Item[] };
 type Attachment = { id: string; filename: string; mimeType: string; size: number };
 type Message = { id: string; from: string; fromMe: boolean; at: number; text: string; html?: string; quotedText?: string; unread: boolean; starred: boolean; attachments: Attachment[] };
+type ReceiverDetails = { to: string[]; cc: string[]; sendToAll: boolean };
 type Draft = { body: string; summary?: string; intent?: string; needsReply?: boolean };
 type Tab = "all" | "followup" | "waiting";
 type FollowUpFilter = "all" | "scheduled" | "unscheduled";
@@ -678,6 +679,7 @@ function Conversation({
   useScrollLock(); // the page behind the conversation does not scroll while it is open
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
+  const [receivers, setReceivers] = useState<ReceiverDetails | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [needsPermission, setNeedsPermission] = useState(false);
   const [text, setText] = useState(draft?.body ?? "");
@@ -710,8 +712,8 @@ function Conversation({
 
   useEffect(() => {
     let cancelled = false;
-    call<{ messages: Message[]; threadId: string }>(`/api/inbox/thread?${new URLSearchParams(target)}`)
-      .then((d) => { if (!cancelled) { setMessages(d.messages); setThreadId(d.threadId); } })
+    call<{ messages: Message[]; threadId: string; receivers: ReceiverDetails }>(`/api/inbox/thread?${new URLSearchParams(target)}`)
+      .then((d) => { if (!cancelled) { setMessages(d.messages); setThreadId(d.threadId); setReceivers(d.receivers); } })
       .catch((err) => !cancelled && setProblem(err instanceof Error ? err.message : "Could not open this conversation."));
     return () => {
       cancelled = true;
@@ -768,17 +770,19 @@ function Conversation({
     if (!kind || !text.trim()) return;
     setBusy("send");
     try {
-      const r = await post<{ sentTo: string }>("/api/inbox/send", { ...target, kind, body: text });
+      const r = await post<{ sentTo: string[]; cc: string[]; sentToAll: boolean }>("/api/inbox/send", { ...target, kind, body: text });
       if (kind === "reply") setMessages((current) => current?.map((message) => ({ ...message, unread: false })) ?? null);
-      toast.success(`Sent to ${r.sentTo}.`);
+      const recipients = [...r.sentTo, ...r.cc];
+      toast.success(`${r.sentToAll ? "Sent to all" : "Sent to"} ${recipients.join(", ")}.`);
       setText("");
       setShowDraftInfo(false);
       onDraft({ body: "" });
       setBusy("");
       try {
-        const refreshed = await call<{ messages: Message[]; threadId: string }>(`/api/inbox/thread?${new URLSearchParams(target)}`);
+        const refreshed = await call<{ messages: Message[]; threadId: string; receivers: ReceiverDetails }>(`/api/inbox/thread?${new URLSearchParams(target)}`);
         setMessages(refreshed.messages);
         setThreadId(refreshed.threadId);
+        setReceivers(refreshed.receivers);
       } catch {
         // Sending has already succeeded; keep the conversation open if refresh is delayed.
       }
@@ -806,8 +810,30 @@ function Conversation({
     <div className="inbox-conversation-shell" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={`Conversation with ${item.to_email}`} className="relative flex h-full w-full max-w-4xl flex-col border-l border-line bg-surface text-ink shadow-lift">
         <div className="flex min-h-11 min-w-0 items-center gap-2 border-b border-line px-3 py-1.5 sm:gap-3 sm:px-5">
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <p className="max-w-[52%] shrink truncate font-semibold text-ink" title={item.to_email}>{item.to_email}</p>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {receivers && receivers.to.length + receivers.cc.length === 1 ? (
+              <p className="max-w-[52%] shrink truncate text-sm font-bold text-ink" title={receivers.to[0] ?? receivers.cc[0]}>
+                {receivers.to[0] ?? receivers.cc[0]}
+              </p>
+            ) : receivers && receivers.to.length + receivers.cc.length > 1 ? (
+              <details className="group relative shrink-0">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-bold text-accent-deep underline decoration-accent/50 underline-offset-2 hover:decoration-accent [&::-webkit-details-marker]:hidden">
+                  Receivers
+                  <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-open:rotate-180">
+                    <path d="m3.5 5.75 4.5 4.5 4.5-4.5z" />
+                  </svg>
+                </summary>
+                <div className="absolute left-0 top-full z-40 mt-1 w-72 max-w-[calc(100vw-3rem)] rounded-xl border border-line bg-surface p-3 text-sm text-ink shadow-lift">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">To</p>
+                  <ul className="mt-1 space-y-1 break-all">{receivers.to.map((email) => <li key={`to-${email}`}>{email}</li>)}</ul>
+                  {receivers.cc.length > 0 && <>
+                    <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-soft">Cc</p>
+                    <ul className="mt-1 space-y-1 break-all">{receivers.cc.map((email) => <li key={`cc-${email}`}>{email}</li>)}</ul>
+                  </>}
+                  {receivers.sendToAll && <p className="mt-3 border-t border-line pt-2 text-xs text-ink-soft">Send will include all listed recipients.</p>}
+                </div>
+              </details>
+            ) : <p className="shrink-0 text-sm font-bold text-ink-soft">Loading receiver...</p>}
             <p className="min-w-0 flex-1 truncate text-sm text-ink-soft" title={item.subject}>{item.subject}</p>
           </div>
           {messages?.some((m) => m.unread) && <button type="button" onClick={() => void updateMail("mark-read")} disabled={busy !== ""} aria-label="Mark thread as read" className="icon-action h-8 w-8"><MarkReadIcon className="h-4 w-4" /></button>}
@@ -917,7 +943,7 @@ function Conversation({
                   <span className="lg:hidden">My prompt</span>
                   <span className="hidden lg:inline">{text.trim() ? "Regenerate with my prompt" : "Write with my prompt"}</span>
                 </button>
-                <button type="button" onClick={send} disabled={busy !== "" || promptOpen || !text.trim()} className="btn-primary min-h-[40px] px-4 text-sm">
+                <button type="button" onClick={() => void send()} disabled={busy !== "" || promptOpen || !text.trim()} className="btn-primary min-h-[40px] px-4 text-sm">
                   {busy === "send" ? <SpinnerIcon /> : <CheckIcon className="h-4 w-4" />} Send
                 </button>
               </>

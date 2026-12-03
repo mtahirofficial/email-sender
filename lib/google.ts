@@ -147,6 +147,7 @@ export async function sendGmail(
     fromName?: string;
     fromEmail: string;
     to: string;
+    cc?: string;
     subject: string;
     body: string;
     /** Defaults to false (plain text) to preserve existing compose behavior. */
@@ -164,6 +165,7 @@ export async function sendGmail(
   const mime = [
     `From: ${from}`,
     `To: ${opts.to}`,
+    ...(opts.cc ? [`Cc: ${oneLine(opts.cc)}`] : []),
     `Subject: ${encodeHeader(opts.subject)}`,
     ...(opts.inReplyTo ? [`In-Reply-To: ${oneLine(opts.inReplyTo)}`] : []),
     ...(opts.references ? [`References: ${oneLine(opts.references)}`] : []),

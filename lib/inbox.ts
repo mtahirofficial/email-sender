@@ -7,6 +7,7 @@ import { GoogleReadScopeError, GoogleScopeError, sendGmail } from "@/lib/google"
 import {
   addressOf,
   analyzeThread,
+  emailAddressesInHeader,
   findOutreachThread,
   getMessageAttachment,
   getThreadFull,
@@ -281,6 +282,15 @@ const connect = (supabase: SupabaseClient, userId: string, target: Target) => ge
 
 const isMine = (m: ThreadMessage, email: string) => m.labelIds.includes("SENT") || addressOf(m.from) === email.toLowerCase();
 
+function replyAllRecipients(message: ThreadMessage, ownEmails: Set<string>) {
+  const to = Array.from(new Set([
+    ...emailAddressesInHeader(message.replyTo || message.from),
+    ...emailAddressesInHeader(message.to),
+  ])).filter((email) => !ownEmails.has(email));
+  const cc = emailAddressesInHeader(message.cc).filter((email) => !ownEmails.has(email) && !to.includes(email));
+  return { to, cc };
+}
+
 /** One page (50) of the inbox of a connected Gmail account. Read from Gmail now, not stored. */
 export async function listMailPage(supabase: SupabaseClient, userId: string, accountId: string, opts: { pageToken?: string; q?: string; repliesOnly?: boolean }) {
   const accounts = await listConnectedAccounts(supabase, userId);
@@ -337,9 +347,18 @@ export async function openThread(supabase: SupabaseClient, userId: string, input
   const target = await resolveTarget(supabase, userId, input);
   const ctx = await connect(supabase, userId, target);
   const messages = await getThreadFull(ctx.accessToken, target.threadId);
+  const ownEmails = new Set((await listConnectedAccounts(supabase, userId)).map((account) => account.email.toLowerCase()));
+  const lastInbound = [...messages].reverse().find((message) => !isMine(message, ctx.email) && !/mailer-daemon|postmaster/i.test(message.from));
+  const replyAll = lastInbound ? replyAllRecipients(lastInbound, ownEmails) : { to: [], cc: [] };
+  const sendToAll = new Set([...replyAll.to, ...replyAll.cc]).size > 1;
+  const receivers = sendToAll
+    ? { ...replyAll, sendToAll }
+    : { to: replyAll.to.slice(0, 1), cc: [] as string[], sendToAll };
+  if (receivers.to.length === 0 && target.conv?.to_email) receivers.to = [target.conv.to_email.toLowerCase()];
   return {
     from: ctx.email,
     threadId: target.threadId,
+    receivers,
     messages: messages.map((m) => ({ id: m.id, from: m.from, fromMe: isMine(m, ctx.email), at: m.at, text: m.text || m.snippet, html: m.html?.slice(0, 150_000), quotedText: m.quotedText, unread: m.labelIds.includes("UNREAD"), starred: m.labelIds.includes("STARRED"), attachments: m.attachments ?? [] })),
   };
 }
@@ -393,15 +412,27 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
 
   const base = (messages[0]?.subject || conv?.subject || "").replace(/^((re|fwd?):\s*)+/i, "").trim() || "(no subject)";
   const subject = `Re: ${base}`;
-  const replyTo = inbound ? addressOf(inbound.from) : "";
-  const validReply = /^[^\s<>"']+@[^\s<>"']+$/.test(replyTo) && replyTo !== ctx.email.toLowerCase();
-  const to = kind === "reply" && validReply ? replyTo : conv?.to_email ?? "";
-  if (!to) throw new InboxError("Could not find who to send this to.", 400);
+  const isReply = kind === "reply";
+  const ownEmails = new Set((await listConnectedAccounts(supabase, userId)).map((account) => account.email.toLowerCase()));
+  const allRecipients = inbound ? replyAllRecipients(inbound, ownEmails) : { to: [], cc: [] };
+  const replyTo = allRecipients.to[0] ?? "";
+  const sendToAll = kind === "reply" && new Set([...allRecipients.to, ...allRecipients.cc]).size > 1;
+  const toRecipients = sendToAll
+    ? allRecipients.to
+    : kind === "reply" && replyTo && !ownEmails.has(replyTo)
+      ? [replyTo]
+      : conv?.to_email ? [conv.to_email.toLowerCase()] : [];
+  const ccRecipients = sendToAll ? allRecipients.cc : [];
+  if (toRecipients.length === 0) throw new InboxError("Could not find who to send this to.", 400);
+  const to = toRecipients.join(", ");
+  const cc = ccRecipients.length > 0 ? ccRecipients.join(", ") : undefined;
+  const loggedRecipients = [...toRecipients, ...ccRecipients];
 
   try {
     await sendGmail(ctx.accessToken, {
       fromEmail: ctx.email,
       to,
+      cc,
       subject,
       body: text,
       threadId: target.threadId,
@@ -413,14 +444,14 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
       await markNeedsReconnect(supabase, target.accountId, true);
       throw new InboxError(accountErrorInfo(new AccountAuthError("scope", "google", ctx.email, err.message)).message, 409, { reconnect: "google" });
     }
-    await logEmailAttempt(supabase, { userId, accountId: target.accountId, fromEmail: ctx.email, toEmail: to, subject, status: "failed", error: err instanceof Error ? err.message.slice(0, 500) : "Send failed" });
+    for (const recipient of loggedRecipients) await logEmailAttempt(supabase, { userId, accountId: target.accountId, fromEmail: ctx.email, toEmail: recipient, subject, status: "failed", error: err instanceof Error ? err.message.slice(0, 500) : "Send failed" });
     throw new InboxError("Gmail could not send this message. Please try again.", 502);
   }
 
   // Sending a reply should clear unread state on the Gmail thread as well as in Outbox.
   // Do this only for replies, and never turn a successful send into a failed request
   // if Gmail's label update happens to fail.
-  if (kind === "reply") {
+  if (isReply) {
     try {
       await markThreadRead(ctx.accessToken, target.threadId);
     } catch (err) {
@@ -428,15 +459,15 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
     }
   }
 
-  await logEmailAttempt(supabase, { userId, accountId: target.accountId, fromEmail: ctx.email, toEmail: to, subject, status: "sent" });
+  for (const recipient of loggedRecipients) await logEmailAttempt(supabase, { userId, accountId: target.accountId, fromEmail: ctx.email, toEmail: recipient, subject, status: "sent" });
   if (conv) {
     const patch =
-      kind === "reply"
+      isReply
         ? { status: "answered", reply_unseen: false, last_checked_at: new Date().toISOString() }
         : { follow_up_count: conv.follow_up_count + 1, last_follow_up_at: new Date().toISOString(), last_checked_at: new Date().toISOString(), auto_follow_up_claimed_at: null, auto_follow_up_sending_at: null };
     await updateConversation(supabase, conv.id, patch);
   }
-  return { sentTo: to };
+  return { sentTo: toRecipients, cc: ccRecipients, sentToAll: sendToAll };
 }
 
 /** Writes and sends an automation follow-up in its existing Gmail thread. */

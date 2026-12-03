@@ -78,6 +78,10 @@ export function addressOf(header: string): string {
   return (m ? m[1] : header).trim().toLowerCase();
 }
 
+export function emailAddressesInHeader(header: string): string[] {
+  return Array.from(new Set((header.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? []).map((email) => email.toLowerCase())));
+}
+
 function fromBase64Url(data: string) {
   return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
 }
@@ -287,6 +291,8 @@ export type ThreadMessage = {
   at: number; // ms
   from: string;
   to: string;
+  cc: string;
+  replyTo: string;
   subject: string;
   messageId: string; // the Message-ID header, used to reply inside the same conversation
   references: string;
@@ -307,6 +313,8 @@ function toMessage(raw: RawMessage, withText: boolean, withAttachmentData = fals
     at: Number(raw.internalDate ?? 0),
     from: decodeMimeWords(h("From")),
     to: decodeMimeWords(h("To")),
+    cc: decodeMimeWords(h("Cc")),
+    replyTo: decodeMimeWords(h("Reply-To")),
     subject: decodeMimeWords(h("Subject")),
     messageId: h("Message-ID") || h("Message-Id"),
     references: h("References"),
@@ -343,7 +351,7 @@ export async function findOutreachThread(accessToken: string, toEmail: string, s
   return list.length > 0 ? list[list.length - 1].threadId : null; // newest first, so the last one is the oldest
 }
 
-const META = "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References";
+const META = "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Reply-To&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References";
 const FIELDS = "fields=messages(id,labelIds,snippet,internalDate,payload/headers)";
 
 export async function getThreadMeta(accessToken: string, threadId: string): Promise<ThreadMessage[]> {
