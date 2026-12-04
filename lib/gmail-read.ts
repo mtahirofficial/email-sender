@@ -393,14 +393,15 @@ export function analyzeThread(messages: ThreadMessage[], accountEmail: string): 
 
 // ---- the whole inbox, one page at a time -------------------------------------
 
-export type MailListItem = { id: string; threadId: string; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number };
+export type MailListItem = { id: string; threadId: string; folder: "INBOX" | "SENT"; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number };
 
 export const INBOX_PAGE_SIZE = 50;
 
 /** Lists Gmail conversations directly, so copies/replies to multiple recipients stay in one row. */
-export async function listInboxPage(accessToken: string, opts: { pageToken?: string; q?: string; repliesOnly?: boolean } = {}): Promise<{ items: MailListItem[]; nextPageToken: string | null }> {
+export async function listInboxPage(accessToken: string, opts: { pageToken?: string; q?: string; repliesOnly?: boolean; folder?: "INBOX" | "SENT" } = {}): Promise<{ items: MailListItem[]; nextPageToken: string | null }> {
+  const folder = opts.folder === "SENT" ? "SENT" : "INBOX";
   if (opts.pageToken && !/^[A-Za-z0-9_-]{1,300}$/.test(opts.pageToken)) throw new GmailApiError(400, "Bad page token");
-  const detail = "format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=In-Reply-To&fields=id,messages(id,labelIds,snippet,internalDate,payload)";
+  const detail = "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=In-Reply-To&fields=id,messages(id,labelIds,snippet,internalDate,payload)";
   const matching: MailListItem[] = [];
   let pageToken = opts.pageToken;
   let nextPageToken: string | null = null;
@@ -409,7 +410,7 @@ export async function listInboxPage(accessToken: string, opts: { pageToken?: str
   // Replies scans Gmail pages until it has a full page of matching threads, so
   // an inbox with many ordinary messages does not hide replies on later pages.
   do {
-    const params = [`labelIds=INBOX`, `maxResults=${INBOX_PAGE_SIZE}`, `fields=threads(id),nextPageToken`];
+    const params = [`labelIds=${folder}`, `maxResults=${INBOX_PAGE_SIZE}`, `fields=threads(id),nextPageToken`];
     if (opts.q?.trim()) params.push(`q=${encodeURIComponent(opts.q.trim().slice(0, 200))}`);
     if (pageToken) params.push(`pageToken=${pageToken}`);
     const list = await gmailGet(accessToken, `/threads?${params.join("&")}`);
@@ -424,27 +425,28 @@ export async function listInboxPage(accessToken: string, opts: { pageToken?: str
         try {
           const thread = await gmailGet(accessToken, `/threads/${encodeURIComponent(threads[index].id)}?${detail}`);
           const messages = (thread.messages ?? []) as RawMessage[];
-          const inboxMessages = messages
-            .filter((message) => (message.labelIds ?? []).includes("INBOX"))
+          const folderMessages = messages
+            .filter((message) => (message.labelIds ?? []).includes(folder))
             .sort((a, b) => Number(b.internalDate ?? 0) - Number(a.internalDate ?? 0));
-          const raw = inboxMessages[0];
+          const raw = folderMessages[0];
           if (!raw) continue;
           const h = (name: string) => raw.payload?.headers?.find((x: { name: string }) => x.name.toLowerCase() === name.toLowerCase())?.value ?? "";
           const subject = decodeMimeWords(h("Subject"));
           const hasSentMessage = messages.some((message) => (message.labelIds ?? []).includes("SENT"));
-          const hasInboundMessage = inboxMessages.some((message) => !(message.labelIds ?? []).includes("SENT"));
+          const hasInboundMessage = messages.some((message) => (message.labelIds ?? []).includes("INBOX") && !(message.labelIds ?? []).includes("SENT"));
           const isReply = (hasSentMessage && hasInboundMessage) || Boolean(h("In-Reply-To")) || /^\s*re:/i.test(subject);
           found[index] = {
             id: raw.id,
             threadId: threads[index].id,
-            from: decodeMimeWords(h("From")),
+            folder,
+            from: decodeMimeWords(folder === "SENT" ? h("To") || "Undisclosed recipients" : h("From")),
             subject,
             snippet: decodeEntities(raw.snippet ?? ""),
             at: Number(raw.internalDate ?? 0),
-            unread: inboxMessages.some((message) => (message.labelIds ?? []).includes("UNREAD")),
+            unread: folderMessages.some((message) => (message.labelIds ?? []).includes("UNREAD")),
             starred: (raw.labelIds ?? []).includes("STARRED"),
-            isReply,
-            attachmentCount: inboxMessages.reduce((total, message) => total + attachmentList(message.payload).length, 0),
+            isReply: folder === "INBOX" && isReply,
+            attachmentCount: folderMessages.reduce((total, message) => total + attachmentList(message.payload).length, 0),
           };
         } catch (err) {
           if (err instanceof GoogleReadScopeError) throw err;

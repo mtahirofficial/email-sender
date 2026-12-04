@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertIcon, ChevronLeftIcon, ChevronRightIcon, MarkReadIcon, PaperclipIcon, SpinnerIcon, StarIcon } from "@/components/icons";
 
-export type MailItem = { id: string; threadId: string; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number };
+export type MailItem = { id: string; threadId: string; folder: "INBOX" | "SENT"; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number };
 
 type InboxCache = { items: MailItem[]; next: string | null; knownIds: Set<string> };
 export type ReadFilter = "all" | "unread" | "read";
@@ -25,7 +25,8 @@ function when(at: number) {
  * tokens of the pages already seen are remembered to allow "Newer".
  */
 export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThreadId = null, readThreadVersion = 0, readFilter }: { accountId: string; onOpen: (mail: MailItem) => void; refreshToken?: number; readThreadId?: string | null; readThreadVersion?: number; readFilter: ReadFilter }) {
-  const cacheKey = `${accountId}:inbox`;
+  const [folder, setFolder] = useState<"INBOX" | "SENT">("INBOX");
+  const cacheKey = `${accountId}:${folder.toLowerCase()}`;
   const cached = inboxCache.get(cacheKey);
   const [tokens, setTokens] = useState<string[]>([""]); // tokens[i] is the token that loads page i
   const [page, setPage] = useState(0);
@@ -54,7 +55,8 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
       if (!onlyNew) setLoading(true);
       try {
         const params = new URLSearchParams({ account: accountId });
-        if (onlyNew) params.set("replies", "1");
+        params.set("folder", folder);
+        if (onlyNew && folder === "INBOX") params.set("replies", "1");
         if (token) params.set("page", token);
         if (q) params.set("q", q);
         const res = await fetch(`/api/inbox/mail?${params}`, { cache: "no-store" });
@@ -66,7 +68,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
         });
         const loadedItems = data.items as MailItem[];
         const nextToken = (data.nextPageToken as string | null) ?? null;
-        if (onlyNew) {
+        if (onlyNew && folder === "INBOX") {
           const previous = inboxCache.get(cacheKey) ?? { items: [], next: null, knownIds: new Set<string>() };
           const additions = loadedItems.filter((item) => item.isReply && item.unread && !previous.knownIds.has(item.id));
           for (const item of loadedItems) previous.knownIds.add(item.id);
@@ -114,7 +116,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
         if (!onlyNew) setLoading(false);
       }
     },
-    [accountId, cacheKey]
+    [accountId, cacheKey, folder]
   );
 
   useEffect(() => {
@@ -154,9 +156,9 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
   useEffect(() => {
     if (lastRefreshToken.current === refreshToken) return;
     lastRefreshToken.current = refreshToken;
-    if (!gmailQuery) void load("", "", true);
+    if (folder === "INBOX" && !gmailQuery) void load("", "", true);
     else void load("", gmailQuery);
-  }, [refreshToken, load, gmailQuery]);
+  }, [refreshToken, load, gmailQuery, folder]);
 
   // A successful reply marks its Gmail thread read. Apply that result to the
   // cached full-inbox list too; the background unread-only scan cannot return
@@ -230,6 +232,9 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
   return (
     <div>
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div role="group" aria-label="Gmail folder" className="inline-flex min-h-[40px] shrink-0 items-center rounded-lg border border-line bg-mist p-1">
+          {(["INBOX", "SENT"] as const).map((value) => <button key={value} type="button" onClick={() => setFolder(value)} aria-pressed={folder === value} className={`min-h-8 rounded-md px-3 text-sm font-medium ${folder === value ? "bg-white text-accent-deep shadow-sm" : "text-ink-soft hover:text-ink"}`}>{value === "INBOX" ? "Inbox" : "Sent"}</button>)}
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -241,8 +246,8 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             disabled={loading}
-            placeholder="Search this inbox, for example: from:ann or price"
-            aria-label="Search this inbox"
+            placeholder={`Search ${folder === "INBOX" ? "Inbox" : "Sent"}, for example: from:ann or price`}
+            aria-label={`Search Gmail ${folder === "INBOX" ? "Inbox" : "Sent"}`}
             maxLength={200}
             className="input min-w-0 flex-1"
           />
@@ -285,19 +290,19 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
 
       {!items && !error && (
         <p className="mt-4 flex items-center gap-2 text-sm text-ink-soft">
-          <SpinnerIcon className="h-4 w-4" /> Reading the inbox...
+          <SpinnerIcon className="h-4 w-4" /> Reading {folder === "INBOX" ? "Inbox" : "Sent"}...
         </p>
       )}
 
       {items && (
         <ul className={`mt-3 max-h-[60vh] min-w-0 divide-y divide-line overflow-y-auto overscroll-contain pr-1 ${loading ? "opacity-60" : ""}`}>
-          {visibleItems?.length === 0 && <li className="px-2 py-8 text-center text-sm text-ink-soft">{gmailQuery ? "No messages match these filters." : "The inbox is empty."}</li>}
+          {visibleItems?.length === 0 && <li className="px-2 py-8 text-center text-sm text-ink-soft">{gmailQuery ? "No messages match these filters." : folder === "INBOX" ? "The inbox is empty." : "No sent messages."}</li>}
           {visibleItems?.map((m) => (
             <li key={m.id} className="flex items-center gap-1 rounded-lg hover:bg-mist">
               <button type="button" onClick={() => onOpen(m)} className="block min-w-0 flex-1 rounded-lg px-2 py-2.5 text-left">
                 <div className="flex items-center gap-x-3">
                   <span className={`min-w-0 flex-1 truncate text-sm ${m.unread ? "font-semibold text-ink" : "text-ink"}`}>{senderName(m.from)}</span>
-                  {m.isReply && <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-deep">Reply</span>}
+                  {m.folder === "SENT" ? <span className="shrink-0 rounded-full bg-mist px-2 py-0.5 text-xs font-medium text-ink-soft">Sent</span> : m.isReply && <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-deep">Reply</span>}
                   <span className="shrink-0 text-xs text-ink-soft">{when(m.at)}</span>
                 </div>
                 <p className={`flex min-w-0 items-center gap-1 truncate text-sm ${m.unread ? "font-medium text-ink" : "text-ink-soft"}`}>

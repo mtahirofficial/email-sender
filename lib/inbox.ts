@@ -295,7 +295,7 @@ function replyAllRecipients(message: ThreadMessage, ownEmails: Set<string>) {
 }
 
 /** One page (50) of the inbox of a connected Gmail account. Read from Gmail now, not stored. */
-export async function listMailPage(supabase: SupabaseClient, userId: string, accountId: string, opts: { pageToken?: string; q?: string; repliesOnly?: boolean }) {
+export async function listMailPage(supabase: SupabaseClient, userId: string, accountId: string, opts: { pageToken?: string; q?: string; repliesOnly?: boolean; folder?: "INBOX" | "SENT" }) {
   const accounts = await listConnectedAccounts(supabase, userId);
   const account = accounts.find((a) => a.id === accountId);
   if (!account || account.provider !== "google") throw new InboxError("Choose a Gmail account.", 400);
@@ -346,13 +346,18 @@ export async function updateInboxMail(supabase: SupabaseClient, userId: string, 
 }
 
 /** The conversation as readable messages. Read from Gmail now, not stored. */
-export async function openThread(supabase: SupabaseClient, userId: string, input: TargetInput) {
+export async function openThread(supabase: SupabaseClient, userId: string, input: TargetInput, folder: "INBOX" | "SENT" = "INBOX") {
   const target = await resolveTarget(supabase, userId, input);
   const ctx = await connect(supabase, userId, target);
   const messages = await getThreadFull(ctx.accessToken, target.threadId);
   const ownEmails = new Set((await listConnectedAccounts(supabase, userId)).map((account) => account.email.toLowerCase()));
   const lastInbound = [...messages].reverse().find((message) => !isMine(message, ctx.email) && !/mailer-daemon|postmaster/i.test(message.from));
-  const replyAll = lastInbound ? replyAllRecipients(lastInbound, ownEmails) : { to: [], cc: [] };
+  const lastSent = [...messages].reverse().find((message) => isMine(message, ctx.email));
+  const replyAll = lastInbound
+    ? replyAllRecipients(lastInbound, ownEmails)
+    : folder === "SENT"
+      ? { to: emailAddressesInHeader(lastSent?.to ?? "").filter((email) => !ownEmails.has(email)), cc: emailAddressesInHeader(lastSent?.cc ?? "").filter((email) => !ownEmails.has(email)) }
+      : { to: [], cc: [] };
   const sendToAll = new Set([...replyAll.to, ...replyAll.cc]).size > 1;
   const receivers = sendToAll
     ? { ...replyAll, sendToAll }

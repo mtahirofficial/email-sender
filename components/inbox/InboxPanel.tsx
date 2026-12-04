@@ -26,6 +26,7 @@ type Item = {
   followUpDue: boolean;
   /** a new reply arrived on a conversation marked done and was not opened yet */
   reply_unseen?: boolean;
+  isSentMessage?: boolean;
 };
 type Account = { id: string; email: string; provider: string; inbox_enabled: boolean; sheets_enabled: boolean };
 type Settings = { follow_up_after_days: number; max_follow_ups: number; instructions: string; last_sync_at: string | null };
@@ -553,6 +554,7 @@ export default function InboxPanel() {
                       ai_intent: null,
                       ai_summary: null,
                       followUpDue: false,
+                      isSentMessage: m.folder === "SENT",
                     })
                   }
                 />
@@ -693,8 +695,10 @@ function Conversation({
   const latestMessageRef = useRef<HTMLDivElement>(null);
   // A message opened from the full inbox is not an Outbox conversation: it is found by account + Gmail thread.
   const synthetic = item.id.startsWith("mail:");
-  const target: Record<string, string> = synthetic ? { account: item.account_id, thread: item.id.split(":")[2] } : { id: item.id };
-  const kind: "reply" | "followup" | null = item.status === "waiting" ? "followup" : item.status === "replied" || item.status === "answered" || (item.status === "closed" && Boolean(item.reply_at)) ? "reply" : null;
+  const target: Record<string, string> = synthetic ? { account: item.account_id, thread: item.id.split(":")[2], ...(item.isSentMessage ? { folder: "SENT" } : {}) } : { id: item.id };
+  const kind: "reply" | "followup" | null = item.isSentMessage
+    ? messages?.some((message) => !message.fromMe) ? "reply" : null
+    : item.status === "waiting" ? "followup" : item.status === "replied" || item.status === "answered" || (item.status === "closed" && Boolean(item.reply_at)) ? "reply" : null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
