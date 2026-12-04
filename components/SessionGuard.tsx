@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { isTransientAuthError } from "@/lib/supabase/auth-errors";
 
-const SIGNED_IN_AREAS = ["/compose", "/automation", "/dashboard", "/inbox", "/sent", "/settings", "/profile", "/verify", "/admin", "/email-test"];
+const SIGNED_IN_AREAS = ["/compose", "/automation", "/dashboard", "/inbox", "/settings", "/profile", "/verify", "/admin", "/email-test"];
 const isSignedInArea = (path: string) => SIGNED_IN_AREAS.some((area) => path === area || path.startsWith(`${area}/`));
 
 type RefreshResult = "refreshed" | "invalid" | "temporary";

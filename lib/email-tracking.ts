@@ -21,16 +21,20 @@ function trackedUrl(token: string, kind: "img" | "input-image") {
 export async function prepareEmailTracking(
   supabase: SupabaseClient,
   userId: string,
+  accountId: string,
   body: string,
 ): Promise<PreparedEmailTracking> {
   const token = crypto.randomBytes(24).toString("base64url");
   const { data, error } = await supabase
     .from("email_message_tracking")
-    .insert({ user_id: userId, token })
+    .insert({ user_id: userId, account_id: accountId, token })
     .select("id")
     .single();
   if (error || !data) {
     console.error("email tracking setup failed:", error);
+    if (error?.message && /account_id|gmail_message_id|gmail_thread_id|schema cache/i.test(error.message)) {
+      throw new Error("Email tracking needs a database update. Run supabase/migrations_add_gmail_sent_tracking_ids.sql in the Supabase SQL Editor, or turn off Track this batch and try again.");
+    }
     throw new Error("Email tracking is not set up yet. Apply the email tracking migration, then try again.");
   }
 
@@ -72,7 +76,16 @@ export async function prepareEmailTracking(
   return { id: data.id as string, token, html: `<!doctype html><html><body>${html}</body></html>` };
 }
 
-export async function setEmailTrackingStatus(supabase: SupabaseClient, trackingId: string, status: "sent" | "failed") {
-  const { error } = await supabase.from("email_message_tracking").update({ status }).eq("id", trackingId);
+export async function setEmailTrackingStatus(
+  supabase: SupabaseClient,
+  trackingId: string,
+  status: "sent" | "failed",
+  gmail?: { messageId?: string; threadId?: string },
+) {
+  const { error } = await supabase.from("email_message_tracking").update({
+    status,
+    ...(gmail?.messageId ? { gmail_message_id: gmail.messageId } : {}),
+    ...(gmail?.threadId ? { gmail_thread_id: gmail.threadId } : {}),
+  }).eq("id", trackingId);
   if (error) console.error("Could not update email tracking status:", error);
 }

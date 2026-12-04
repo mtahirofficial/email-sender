@@ -33,7 +33,7 @@ export default function EmailTrackingSettingsForm({ settings }: { settings: Emai
   return (
     <section id="tracking" className="card scroll-mt-24 p-5 sm:p-7">
       <h2 className="font-serif text-xl text-ink">Email tracking</h2>
-      <p className="mb-5 mt-1 text-sm leading-relaxed text-ink-soft">Choose which messages include open and link tracking. Counts appear in Sent history.</p>
+      <p className="mb-5 mt-1 text-sm leading-relaxed text-ink-soft">Choose which messages include open and link tracking. Counts appear in Gmail Sent.</p>
       <div className="space-y-3">
         <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-paper p-4">
           <input type="checkbox" checked={trackNewEmails} onChange={(event) => setTrackNewEmails(event.target.checked)} className="mt-1 h-4 w-4 accent-accent" />

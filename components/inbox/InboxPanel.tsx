@@ -26,21 +26,23 @@ type Item = {
   followUpDue: boolean;
   /** a new reply arrived on a conversation marked done and was not opened yet */
   reply_unseen?: boolean;
+  isSentMessage?: boolean;
 };
 type Account = { id: string; email: string; provider: string; inbox_enabled: boolean; sheets_enabled: boolean };
 type Settings = { follow_up_after_days: number; max_follow_ups: number; instructions: string; last_sync_at: string | null };
 type Data = { settings: Settings; accounts: Account[]; items: Item[] };
 type Attachment = { id: string; filename: string; mimeType: string; size: number };
-type Message = { id: string; from: string; fromMe: boolean; at: number; text: string; html?: string; quotedText?: string; unread: boolean; starred: boolean; attachments: Attachment[] };
+type Message = { id: string; from: string; fromMe: boolean; at: number; text: string; html?: string; quotedText?: string; unread: boolean; starred: boolean; openCount?: number | null; attachments: Attachment[] };
 type ReceiverDetails = { to: string[]; cc: string[]; sendToAll: boolean };
 type Draft = { body: string; summary?: string; intent?: string; needsReply?: boolean };
-type Tab = "all" | "followup" | "waiting";
+type Tab = "all" | "followup" | "waiting" | "sent";
 type FollowUpFilter = "all" | "scheduled" | "unscheduled";
 
 const TABS: { key: Tab; label: string }[] = [
   { key: "all", label: "Inbox" },
   { key: "followup", label: "Follow-up due" },
   { key: "waiting", label: "Waiting" },
+  { key: "sent", label: "Sent" },
 ];
 const INTENT: Record<string, string> = {
   interested: "Interested",
@@ -52,7 +54,7 @@ const INTENT: Record<string, string> = {
 };
 
 const inTab = (item: Item, tab: Tab) =>
-  tab === "all" ? false : tab === "followup" ? item.followUpDue : item.status === "waiting" && !item.followUpDue;
+  tab === "followup" ? item.followUpDue : tab === "waiting" ? item.status === "waiting" && !item.followUpDue : false;
 
 function ago(iso: string | null) {
   if (!iso) return "";
@@ -278,7 +280,7 @@ export default function InboxPanel() {
 
   const sync = useCallback(
     async (force: boolean) => {
-      setSyncing(true);
+      if (force) setSyncing(true);
       try {
         const result = await post<{ skipped: boolean; accounts: { email: string; newReplies: number; error?: string }[] }>("/api/inbox/sync", { force });
         setSyncProblems(result.accounts.filter((a) => a.error).map((a) => ({ email: a.email, error: a.error! })));
@@ -289,7 +291,7 @@ export default function InboxPanel() {
       } catch (err) {
         if (force) toast.error(err instanceof Error ? err.message : "Could not check for replies.");
       } finally {
-        setSyncing(false);
+        if (force) setSyncing(false);
       }
     },
     [inboxStarted, load, toast]
@@ -475,10 +477,10 @@ export default function InboxPanel() {
                     type="button"
                     role="tab"
                     aria-selected={tab === t.key}
-                    onClick={() => { setTab(t.key); if (t.key === "all") setInboxStarted(true); }}
+                    onClick={() => { setTab(t.key); if (t.key === "all" || t.key === "sent") setInboxStarted(true); }}
                     className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium ${tab === t.key ? "border-accent bg-accent-soft text-accent-deep" : "border-line bg-white text-ink-soft hover:bg-mist"}`}
                   >
-                    {t.label}{t.key !== "all" && <span className="text-xs"> {counts[t.key]}</span>}
+                    {t.label}{(t.key === "followup" || t.key === "waiting") && <span className="text-xs"> {counts[t.key]}</span>}
                   </button>
                 ))}
               </div>
@@ -506,7 +508,7 @@ export default function InboxPanel() {
                     {syncing ? <SpinnerIcon /> : <RefreshIcon className="h-4 w-4" />}
                   </button>
                 )}
-                {tab === "all" && (
+                {(tab === "all" || tab === "sent") && (
                   <div role="group" aria-label="Filter by read status" className="inline-flex min-h-[40px] shrink-0 items-center rounded-lg border border-line bg-mist p-1">
                     {(["all", "unread", "read"] as const).map((filter) => (
                       <button
@@ -527,11 +529,12 @@ export default function InboxPanel() {
               </div>
             </div>
 
-            {inboxStarted && selected && (
-              <div className={`mt-4 ${tab === "all" ? "" : "hidden"}`}>
+            {inboxStarted && selected && (tab === "all" || tab === "sent") && (
+              <div className="mt-4">
                 <FullInbox
-                  key={`inbox-${selected.id}`}
+                  key={`inbox-${selected.id}-${tab}`}
                   accountId={selected.id}
+                  folder={tab === "sent" ? "SENT" : "INBOX"}
                   refreshToken={fullInboxRefreshToken}
                   readThreadId={readThreadId}
                   readThreadVersion={readThreadVersion}
@@ -553,13 +556,14 @@ export default function InboxPanel() {
                       ai_intent: null,
                       ai_summary: null,
                       followUpDue: false,
+                      isSentMessage: m.folder === "SENT",
                     })
                   }
                 />
               </div>
             )}
 
-            <ul className={`mt-4 min-w-0 divide-y divide-line overscroll-contain pr-1 ${tab === "all" ? "hidden" : ""}`}>
+            <ul className={`mt-4 min-w-0 divide-y divide-line overscroll-contain pr-1 ${tab === "all" || tab === "sent" ? "hidden" : ""}`}>
               {/* <ul className={`mt-4 min-w-0 max-h-[60vh] divide-y divide-line overflow-y-auto overscroll-contain pr-1 ${tab === "all" ? "hidden" : ""}`}> */}
               {list.length === 0 && (
                 <li className="px-2 py-8 text-center text-sm text-ink-soft">
@@ -693,8 +697,10 @@ function Conversation({
   const latestMessageRef = useRef<HTMLDivElement>(null);
   // A message opened from the full inbox is not an Outbox conversation: it is found by account + Gmail thread.
   const synthetic = item.id.startsWith("mail:");
-  const target: Record<string, string> = synthetic ? { account: item.account_id, thread: item.id.split(":")[2] } : { id: item.id };
-  const kind: "reply" | "followup" | null = item.status === "waiting" ? "followup" : item.status === "replied" || item.status === "answered" || (item.status === "closed" && Boolean(item.reply_at)) ? "reply" : null;
+  const target: Record<string, string> = synthetic ? { account: item.account_id, thread: item.id.split(":")[2], ...(item.isSentMessage ? { folder: "SENT" } : {}) } : { id: item.id };
+  const kind: "reply" | "followup" | null = item.isSentMessage
+    ? messages?.some((message) => !message.fromMe) ? "reply" : null
+    : item.status === "waiting" ? "followup" : item.status === "replied" || item.status === "answered" || (item.status === "closed" && Boolean(item.reply_at)) ? "reply" : null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -724,6 +730,25 @@ function Conversation({
     if (!messages?.length) return;
     latestMessageRef.current?.scrollIntoView({ block: "end", behavior: "auto" });
   }, [messages?.length]);
+
+  const sentMessageIds = messages?.filter((message) => message.fromMe).map((message) => message.id) ?? [];
+  const sentMessageKey = sentMessageIds.join(",");
+  useEffect(() => {
+    if (!sentMessageKey) return;
+    let active = true;
+    const refreshOpenCounts = async () => {
+      const params = new URLSearchParams({ account: item.account_id });
+      for (const id of sentMessageKey.split(",")) params.append("id", id);
+      try {
+        const data = await call<{ counts: Record<string, number | null> }>(`/api/inbox/tracking?${params}`);
+        if (active) setMessages((current) => current?.map((message) => message.fromMe ? { ...message, openCount: data.counts[message.id] ?? null } : message) ?? null);
+      } catch {
+        // The initial thread response already has counts; a later refresh can retry.
+      }
+    };
+    const timer = setInterval(() => void refreshOpenCounts(), 15_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [item.account_id, sentMessageKey]);
 
   async function updateMail(action: "mark-read" | "star" | "unstar", messageId?: string) {
     if (!threadId) return;
@@ -862,6 +887,7 @@ function Conversation({
             <div key={i} ref={i === messages.length - 1 ? latestMessageRef : undefined} className={`min-w-0 rounded-xl border border-transparent px-3.5 py-2.5 text-sm transition-colors hover:border-accent/40 ${m.fromMe ? "outgoing-message ml-3 bg-accent-soft text-accent-deep sm:ml-8" : "incoming-message mr-3 bg-mist text-ink sm:mr-8"}`}>
               <div className="mb-1 flex items-center gap-2 text-xs opacity-70">
                 <p className="min-w-0 flex-1 truncate">{m.fromMe ? "You" : m.from} · {new Date(m.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p>
+                {m.fromMe && <span className="shrink-0 text-[11px] font-medium opacity-80">{m.openCount === null || m.openCount === undefined ? "Not tracked" : m.openCount > 0 ? `Reads · ${m.openCount}` : "Not opened"}</span>}
                 <button type="button" onClick={() => void updateMail(m.starred ? "unstar" : "star", m.id)} disabled={busy !== ""} aria-label={`${m.starred ? "Remove star from" : "Star"} message`} className={`icon-action h-7 w-7 ${m.starred ? "text-amber-500" : ""}`}><StarIcon className="h-4 w-4" /></button>
               </div>
               {m.quotedText && <QuotedMessage text={m.quotedText} />}

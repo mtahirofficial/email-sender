@@ -13,6 +13,24 @@ function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
+function readableSendError(error: unknown) {
+  if (!(error instanceof Error)) return "The email could not be sent. Please try again.";
+  const raw = error.message;
+  if (/^Gmail send failed:\s*/i.test(raw)) {
+    const detail = raw.replace(/^Gmail send failed:\s*/i, "");
+    try {
+      const parsed = JSON.parse(detail) as { error?: { message?: string } };
+      if (parsed.error?.message) return `Gmail could not send this email: ${parsed.error.message}`;
+    } catch {
+      // Gmail sometimes returns a plain text error instead of JSON.
+    }
+    return detail.slice(0, 400) || "Gmail could not send this email. Check the account and recipient, then try again.";
+  }
+  if (/Email tracking needs a database update/i.test(raw) || /Email tracking is not set up yet/i.test(raw)) return raw;
+  if (/SMTP|authentication|connection|timed out|ECONN|TLS|certificate/i.test(raw)) return raw.slice(0, 400);
+  return raw.slice(0, 400) || "The email could not be sent. Please try again.";
+}
+
 /** Splits a free-typed recipients field on commas, semicolons and newlines. */
 function parseRecipients(raw: string): string[] {
   const parts = raw
@@ -134,10 +152,11 @@ export async function POST(request: NextRequest) {
     const messageBody = bodyFor(to);
     let trackingId: string | undefined;
     try {
-      const tracking = trackingEnabled ? await prepareEmailTracking(supabase, user.id, messageBody) : null;
+      const tracking = trackingEnabled ? await prepareEmailTracking(supabase, user.id, accountId, messageBody) : null;
       trackingId = tracking?.id;
       if (provider === "google") {
-        await sendGmail(accessToken, { fromEmail, to, subject: recipientSubject, body: tracking?.html ?? messageBody, ...(tracking ? { textBody: messageBody, isHtml: true } : {}) });
+        const sentMessage = await sendGmail(accessToken, { fromEmail, to, subject: recipientSubject, body: tracking?.html ?? messageBody, ...(tracking ? { textBody: messageBody, isHtml: true } : {}) });
+        if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "sent", { messageId: sentMessage.id, threadId: sentMessage.threadId });
       } else if (provider === "microsoft") {
         await sendOutlookMail(accessToken, { to, subject: recipientSubject, body: tracking?.html ?? messageBody, ...(tracking ? { isHtml: true } : {}) });
       } else if (smtp) {
@@ -146,7 +165,7 @@ export async function POST(request: NextRequest) {
         throw new Error("This SMTP account is missing its server details. Disconnect and reconnect it.");
       }
 
-      if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "sent");
+      if (tracking && provider !== "google") await setEmailTrackingStatus(supabase, tracking.id, "sent");
 
       await logEmailAttempt(supabase, {
         userId: user.id,
@@ -182,7 +201,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: info.message, reconnect: info.reconnect }, { status: 502 });
       }
 
-      results.push({ to, ok: false, error: "Send failed" });
+      results.push({ to, ok: false, error: readableSendError(err) });
     }
   }
 

@@ -1,12 +1,11 @@
 import Link from "next/link";
 import SignOutButton from "@/components/SignOutButton";
-import { FlaskIcon, InboxIcon, Logo, PenIcon, SendIcon } from "@/components/icons";
+import { FlaskIcon, Logo, PenIcon, SendIcon } from "@/components/icons";
 
-type ActiveTab = "compose" | "sent" | "email-test" | "blog-admin";
+type ActiveTab = "compose" | "email-test" | "blog-admin";
 
 const NAV = [
   { id: "compose", href: "/", label: "Compose", Icon: SendIcon },
-  { id: "sent", href: "/sent", label: "Sent", Icon: InboxIcon },
   { id: "email-test", href: "/email-test", label: "Tracking test", Icon: FlaskIcon },
   { id: "blog-admin", href: "/admin/blog", label: "Blog manager", Icon: PenIcon },
 ] as const;

@@ -10,7 +10,6 @@ const WORKSPACE_ROOTS = [
   "/email-test",
   "/inbox",
   "/profile",
-  "/sent",
   "/settings",
   "/verify",
   "/admin",
