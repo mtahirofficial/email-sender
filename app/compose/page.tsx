@@ -7,7 +7,6 @@ import { isAiConfigured } from "@/lib/ai";
 import { getUserKeyHint } from "@/lib/ai-keys";
 import { getAiPresets } from "@/lib/ai-presets";
 import { getEmailTrackingPreferences } from "@/lib/email-tracking-preferences";
-import { isAdminUser } from "@/lib/admin";
 import EmailForm from "@/components/EmailForm";
 import AlertBanner from "@/components/AlertBanner";
 import SiteFooter from "@/components/marketing/SiteFooter";
@@ -26,8 +25,7 @@ export default async function ComposePage() {
   // Flags connections that Google/Microsoft no longer accept, so "Reconnect" shows only when needed.
   const accounts = await refreshAccountHealth(supabase, user.id, await listConnectedAccounts(supabase, user.id));
   const presets = await getAiPresets(supabase);
-  const admin = isAdminUser(user);
-  const tracking = admin ? await getEmailTrackingPreferences(supabase, user.id) : { track_new_emails: false, track_replies: false, track_followups: false };
+  const tracking = await getEmailTrackingPreferences(supabase, user.id);
 
   return (
     <>
@@ -54,7 +52,7 @@ export default async function ComposePage() {
                 <SheetIcon className="h-4 w-4 text-accent" /> Automate from a sheet
               </Link>
             </div>
-            <EmailForm accounts={accounts} aiEnabled={isAiConfigured() || (await getUserKeyHint(user.id)).hasKey} presets={presets} draftKey={user.id} defaultTrackNewEmails={tracking.track_new_emails} showTrackingOption={admin} />
+            <EmailForm accounts={accounts} aiEnabled={isAiConfigured() || (await getUserKeyHint(user.id)).hasKey} presets={presets} draftKey={user.id} defaultTrackNewEmails={tracking.track_new_emails} showTrackingOption />
           </div>
         </div>
       </main>

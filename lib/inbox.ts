@@ -6,7 +6,6 @@ import { logEmailAttempt } from "@/lib/email-logs";
 import { GoogleReadScopeError, GoogleScopeError, sendGmail } from "@/lib/google";
 import { prepareEmailTracking, setEmailTrackingStatus } from "@/lib/email-tracking";
 import { getEmailTrackingPreferences } from "@/lib/email-tracking-preferences";
-import { isAdminUserId } from "@/lib/admin";
 import {
   addressOf,
   analyzeThread,
@@ -431,7 +430,7 @@ export async function draftConversation(supabase: SupabaseClient, userId: string
 }
 
 /** Sends the text as a reply inside the same Gmail conversation, so it threads properly for the other person. */
-export async function sendConversation(supabase: SupabaseClient, userId: string, input: TargetInput, kind: "reply" | "followup", body: string, trackingAdminAllowed: boolean) {
+export async function sendConversation(supabase: SupabaseClient, userId: string, input: TargetInput, kind: "reply" | "followup", body: string) {
   const text = body.trim();
   if (!text) throw new InboxError("Write something to send first.", 400);
   if (text.length > 5000) throw new InboxError("That message is too long.", 400);
@@ -462,7 +461,7 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
   const cc = ccRecipients.length > 0 ? ccRecipients.join(", ") : undefined;
   const loggedRecipients = [...toRecipients, ...ccRecipients];
   const trackingPreferences = await getEmailTrackingPreferences(supabase, userId);
-  const trackingEnabled = trackingAdminAllowed && (kind === "followup" ? trackingPreferences.track_followups : trackingPreferences.track_replies);
+  const trackingEnabled = kind === "followup" ? trackingPreferences.track_followups : trackingPreferences.track_replies;
   const tracking = trackingEnabled ? await prepareEmailTracking(supabase, userId, target.accountId, text) : null;
 
   try {
@@ -515,7 +514,7 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
 export async function sendAutomaticFollowUp(supabase: SupabaseClient, userId: string, conversationId: string, instruction: string, maxFollowUps: number) {
   const input = { id: conversationId };
   const draft = await draftConversation(supabase, userId, input, "followup", "", maxFollowUps, instruction);
-  await sendConversation(supabase, userId, input, "followup", draft.body, await isAdminUserId(supabase, userId));
+  await sendConversation(supabase, userId, input, "followup", draft.body);
 }
 
 export async function setConversationStatus(supabase: SupabaseClient, userId: string, id: string, action: "close" | "reopen" | "seen") {

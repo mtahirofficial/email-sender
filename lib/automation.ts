@@ -250,9 +250,8 @@ export async function sendViaAccount(
   supabase: SupabaseClient,
   userId: string,
   accountId: string,
-  trackingAdminAllowed: boolean,
 ) {
-  const trackingEnabled = trackingAdminAllowed && (await getEmailTrackingPreferences(supabase, userId)).track_new_emails;
+  const trackingEnabled = (await getEmailTrackingPreferences(supabase, userId)).track_new_emails;
   const tracking = trackingEnabled ? await prepareEmailTracking(supabase, userId, accountId, body) : null;
   try {
     if (ctx.provider === "google") {

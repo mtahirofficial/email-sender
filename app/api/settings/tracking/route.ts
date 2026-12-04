@@ -1,13 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { isAdminUser } from "@/lib/admin";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  if (!isAdminUser(user)) return NextResponse.json({ error: "Email tracking settings are currently admin-only." }, { status: 403 });
-
   const body = await request.json().catch(() => null);
   if (typeof body?.track_new_emails !== "boolean" || typeof body?.track_replies !== "boolean" || typeof body?.track_followups !== "boolean") {
     return NextResponse.json({ error: "Choose whether to track new emails, replies, and follow-ups." }, { status: 400 });

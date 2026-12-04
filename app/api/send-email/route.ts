@@ -7,7 +7,6 @@ import { sendSmtpMail } from "@/lib/smtp";
 import { logEmailAttempt } from "@/lib/email-logs";
 import { prepareEmailTracking, setEmailTrackingStatus } from "@/lib/email-tracking";
 import { getEmailTrackingPreferences } from "@/lib/email-tracking-preferences";
-import { isAdminUser } from "@/lib/admin";
 
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -143,9 +142,8 @@ export async function POST(request: NextRequest) {
   // Every recipient gets their own, separate email — never combined via
   // To/Cc/Bcc — so each send is independent and logged on its own.
   const results: { to: string; ok: boolean; error?: string }[] = [];
-  const trackingAdminAllowed = isAdminUser(user);
-  const trackingDefault = trackingAdminAllowed && (await getEmailTrackingPreferences(supabase, user.id)).track_new_emails;
-  const trackingEnabled = trackingAdminAllowed && (typeof body?.trackThisBatch === "boolean" ? body.trackThisBatch : trackingDefault);
+  const trackingDefault = (await getEmailTrackingPreferences(supabase, user.id)).track_new_emails;
+  const trackingEnabled = typeof body?.trackThisBatch === "boolean" ? body.trackThisBatch : trackingDefault;
 
   for (const to of recipients) {
     const recipientSubject = subjectFor(to);

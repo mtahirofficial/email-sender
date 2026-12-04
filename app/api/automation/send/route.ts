@@ -3,7 +3,6 @@ import { createClient } from "@/lib/supabase/server";
 import { AccountAuthError, getValidAccessToken, markNeedsReconnect } from "@/lib/accounts";
 import { logEmailAttempt } from "@/lib/email-logs";
 import { AutomationError, automationErrorResponse, getSettings, getSheetsAccess, highlightSentToday, listSenders, markSent, sendViaAccount, todayIn, usedTodayByAccount } from "@/lib/automation";
-import { isAdminUser } from "@/lib/admin";
 
 export const maxDuration = 60;
 
@@ -86,7 +85,7 @@ export async function POST(request: NextRequest) {
           ctx = await getValidAccessToken(supabase, user.id, item.accountId);
           contexts.set(item.accountId, ctx);
         }
-        const trackingId = await sendViaAccount(ctx, item.email, item.subject, item.body, supabase, user.id, item.accountId, isAdminUser(user));
+        const trackingId = await sendViaAccount(ctx, item.email, item.subject, item.body, supabase, user.id, item.accountId);
 
         const { error } = await supabase.from("outreach_sends").insert({
           user_id: user.id,
