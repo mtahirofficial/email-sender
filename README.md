@@ -153,8 +153,11 @@ or described anywhere in the public site.
 ### Setup
 Run [`supabase/migrations_add_email_tracking_test.sql`](./supabase/migrations_add_email_tracking_test.sql)
 in the Supabase SQL Editor (already included in `schema.sql` for fresh
-installs). No new environment variables are needed — it reuses
-`NEXT_PUBLIC_APP_URL` to build tracking URLs.
+installs). It reuses `NEXT_PUBLIC_APP_URL` to build tracking URLs. For local
+testing, email clients must be able to reach the tracker from the internet;
+`localhost:3000` is not reachable by Gmail's image proxy. Set
+`EMAIL_TRACKING_BASE_URL` to a public tunnel URL forwarding to the local app.
+In production, leave it unset to use `NEXT_PUBLIC_APP_URL`.
 
 ### Using it
 1. Go to **Tracking Test** in the nav.

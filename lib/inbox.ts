@@ -4,6 +4,9 @@ import { aiErrorMessage } from "@/lib/ai";
 import { addAiUsage, getAiAccess } from "@/lib/ai-usage";
 import { logEmailAttempt } from "@/lib/email-logs";
 import { GoogleReadScopeError, GoogleScopeError, sendGmail } from "@/lib/google";
+import { prepareEmailTracking, setEmailTrackingStatus } from "@/lib/email-tracking";
+import { getEmailTrackingPreferences } from "@/lib/email-tracking-preferences";
+import { isAdminUserId } from "@/lib/admin";
 import {
   addressOf,
   analyzeThread,
@@ -397,7 +400,7 @@ export async function draftConversation(supabase: SupabaseClient, userId: string
 }
 
 /** Sends the text as a reply inside the same Gmail conversation, so it threads properly for the other person. */
-export async function sendConversation(supabase: SupabaseClient, userId: string, input: TargetInput, kind: "reply" | "followup", body: string) {
+export async function sendConversation(supabase: SupabaseClient, userId: string, input: TargetInput, kind: "reply" | "followup", body: string, trackingAdminAllowed: boolean) {
   const text = body.trim();
   if (!text) throw new InboxError("Write something to send first.", 400);
   if (text.length > 5000) throw new InboxError("That message is too long.", 400);
@@ -427,6 +430,9 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
   const to = toRecipients.join(", ");
   const cc = ccRecipients.length > 0 ? ccRecipients.join(", ") : undefined;
   const loggedRecipients = [...toRecipients, ...ccRecipients];
+  const trackingPreferences = await getEmailTrackingPreferences(supabase, userId);
+  const trackingEnabled = trackingAdminAllowed && (kind === "followup" ? trackingPreferences.track_followups : trackingPreferences.track_replies);
+  const tracking = trackingEnabled ? await prepareEmailTracking(supabase, userId, text) : null;
 
   try {
     await sendGmail(ctx.accessToken, {
@@ -434,19 +440,23 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
       to,
       cc,
       subject,
-      body: text,
+      body: tracking?.html ?? text,
+      ...(tracking ? { textBody: text, isHtml: true } : {}),
       threadId: target.threadId,
       inReplyTo: last?.messageId,
       references: [last?.references, last?.messageId].filter(Boolean).join(" ").trim() || undefined,
     });
   } catch (err) {
+    if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "failed");
     if (err instanceof GoogleScopeError) {
       await markNeedsReconnect(supabase, target.accountId, true);
       throw new InboxError(accountErrorInfo(new AccountAuthError("scope", "google", ctx.email, err.message)).message, 409, { reconnect: "google" });
     }
-    for (const recipient of loggedRecipients) await logEmailAttempt(supabase, { userId, accountId: target.accountId, fromEmail: ctx.email, toEmail: recipient, subject, status: "failed", error: err instanceof Error ? err.message.slice(0, 500) : "Send failed" });
+    for (const recipient of loggedRecipients) await logEmailAttempt(supabase, { userId, accountId: target.accountId, fromEmail: ctx.email, toEmail: recipient, subject, status: "failed", error: err instanceof Error ? err.message.slice(0, 500) : "Send failed", trackingId: tracking?.id });
     throw new InboxError("Gmail could not send this message. Please try again.", 502);
   }
+
+  if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "sent");
 
   // Sending a reply should clear unread state on the Gmail thread as well as in Outbox.
   // Do this only for replies, and never turn a successful send into a failed request
@@ -459,7 +469,7 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
     }
   }
 
-  for (const recipient of loggedRecipients) await logEmailAttempt(supabase, { userId, accountId: target.accountId, fromEmail: ctx.email, toEmail: recipient, subject, status: "sent" });
+  for (const recipient of loggedRecipients) await logEmailAttempt(supabase, { userId, accountId: target.accountId, fromEmail: ctx.email, toEmail: recipient, subject, status: "sent", trackingId: tracking?.id });
   if (conv) {
     const patch =
       isReply
@@ -474,7 +484,7 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
 export async function sendAutomaticFollowUp(supabase: SupabaseClient, userId: string, conversationId: string, instruction: string, maxFollowUps: number) {
   const input = { id: conversationId };
   const draft = await draftConversation(supabase, userId, input, "followup", "", maxFollowUps, instruction);
-  await sendConversation(supabase, userId, input, "followup", draft.body);
+  await sendConversation(supabase, userId, input, "followup", draft.body, await isAdminUserId(supabase, userId));
 }
 
 export async function setConversationStatus(supabase: SupabaseClient, userId: string, id: string, action: "close" | "reopen" | "seen") {

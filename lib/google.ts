@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { fetchGmailApi } from "@/lib/gmail-quota";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -150,6 +151,7 @@ export async function sendGmail(
     cc?: string;
     subject: string;
     body: string;
+    textBody?: string;
     /** Defaults to false (plain text) to preserve existing compose behavior. */
     isHtml?: boolean;
     /** Sends as a reply inside an existing conversation. */
@@ -162,6 +164,8 @@ export async function sendGmail(
     ? `${opts.fromName} <${opts.fromEmail}>`
     : opts.fromEmail;
 
+  const boundary = `outbox_${crypto.randomBytes(18).toString("hex")}`;
+  const multipart = Boolean(opts.isHtml && opts.textBody !== undefined);
   const mime = [
     `From: ${from}`,
     `To: ${opts.to}`,
@@ -170,11 +174,27 @@ export async function sendGmail(
     ...(opts.inReplyTo ? [`In-Reply-To: ${oneLine(opts.inReplyTo)}`] : []),
     ...(opts.references ? [`References: ${oneLine(opts.references)}`] : []),
     "MIME-Version: 1.0",
-    opts.isHtml
-      ? 'Content-Type: text/html; charset="UTF-8"'
-      : 'Content-Type: text/plain; charset="UTF-8"',
+    multipart
+      ? `Content-Type: multipart/alternative; boundary="${boundary}"`
+      : opts.isHtml
+        ? 'Content-Type: text/html; charset="UTF-8"'
+        : 'Content-Type: text/plain; charset="UTF-8"',
     "",
-    opts.body,
+    ...(multipart
+      ? [
+          `--${boundary}`,
+          'Content-Type: text/plain; charset="UTF-8"',
+          "Content-Transfer-Encoding: 8bit",
+          "",
+          opts.textBody!,
+          `--${boundary}`,
+          'Content-Type: text/html; charset="UTF-8"',
+          "Content-Transfer-Encoding: 8bit",
+          "",
+          opts.body,
+          `--${boundary}--`,
+        ]
+      : [opts.body]),
   ].join("\r\n");
 
   const res = await fetchGmailApi(accessToken, GMAIL_SEND_URL, {

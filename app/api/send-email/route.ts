@@ -5,6 +5,9 @@ import { GoogleScopeError, sendGmail } from "@/lib/google";
 import { sendOutlookMail } from "@/lib/microsoft";
 import { sendSmtpMail } from "@/lib/smtp";
 import { logEmailAttempt } from "@/lib/email-logs";
+import { prepareEmailTracking, setEmailTrackingStatus } from "@/lib/email-tracking";
+import { getEmailTrackingPreferences } from "@/lib/email-tracking-preferences";
+import { isAdminUser } from "@/lib/admin";
 
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -122,19 +125,28 @@ export async function POST(request: NextRequest) {
   // Every recipient gets their own, separate email — never combined via
   // To/Cc/Bcc — so each send is independent and logged on its own.
   const results: { to: string; ok: boolean; error?: string }[] = [];
+  const trackingAdminAllowed = isAdminUser(user);
+  const trackingDefault = trackingAdminAllowed && (await getEmailTrackingPreferences(supabase, user.id)).track_new_emails;
+  const trackingEnabled = trackingAdminAllowed && (typeof body?.trackThisBatch === "boolean" ? body.trackThisBatch : trackingDefault);
 
   for (const to of recipients) {
     const recipientSubject = subjectFor(to);
+    const messageBody = bodyFor(to);
+    let trackingId: string | undefined;
     try {
+      const tracking = trackingEnabled ? await prepareEmailTracking(supabase, user.id, messageBody) : null;
+      trackingId = tracking?.id;
       if (provider === "google") {
-        await sendGmail(accessToken, { fromEmail, to, subject: recipientSubject, body: bodyFor(to) });
+        await sendGmail(accessToken, { fromEmail, to, subject: recipientSubject, body: tracking?.html ?? messageBody, ...(tracking ? { textBody: messageBody, isHtml: true } : {}) });
       } else if (provider === "microsoft") {
-        await sendOutlookMail(accessToken, { to, subject: recipientSubject, body: bodyFor(to) });
+        await sendOutlookMail(accessToken, { to, subject: recipientSubject, body: tracking?.html ?? messageBody, ...(tracking ? { isHtml: true } : {}) });
       } else if (smtp) {
-        await sendSmtpMail(smtp, { fromEmail, to, subject: recipientSubject, body: bodyFor(to) });
+        await sendSmtpMail(smtp, { fromEmail, to, subject: recipientSubject, body: tracking?.html ?? messageBody, ...(tracking ? { textBody: messageBody, isHtml: true } : {}) });
       } else {
         throw new Error("This SMTP account is missing its server details. Disconnect and reconnect it.");
       }
+
+      if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "sent");
 
       await logEmailAttempt(supabase, {
         userId: user.id,
@@ -143,11 +155,13 @@ export async function POST(request: NextRequest) {
         toEmail: to,
         subject: recipientSubject,
         status: "sent",
+        trackingId,
       });
 
       results.push({ to, ok: true });
     } catch (err) {
       console.error(err);
+      if (trackingId) await setEmailTrackingStatus(supabase, trackingId, "failed");
       const errorMessage = err instanceof Error ? err.message : "Unknown error";
 
       await logEmailAttempt(supabase, {
@@ -158,6 +172,7 @@ export async function POST(request: NextRequest) {
         subject: recipientSubject,
         status: "failed",
         error: errorMessage.slice(0, 500),
+        trackingId,
       });
 
       // No "send email" permission: every other recipient would fail the same way, so stop and offer Reconnect.

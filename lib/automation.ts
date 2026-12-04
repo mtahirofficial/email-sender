@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { AccountAuthError, accountErrorInfo, getValidAccessToken, listConnectedAccounts, type Provider } from "@/lib/accounts";
 import { GoogleScopeError, sendGmail } from "@/lib/google";
+import { prepareEmailTracking, setEmailTrackingStatus } from "@/lib/email-tracking";
+import { getEmailTrackingPreferences } from "@/lib/email-tracking-preferences";
 import { sendOutlookMail } from "@/lib/microsoft";
 import { sendSmtpMail } from "@/lib/smtp";
 import { SheetsError, colIndex, paintSentCells, parseExtraCols, parseSheet, readValues, writeCells, type ExtraColumn, type SheetItem } from "@/lib/sheets";
@@ -244,17 +246,34 @@ export async function sendViaAccount(
   ctx: { provider: Provider; email: string; accessToken: string; smtp?: { host: string; port: number; secure: boolean; username: string; password: string } },
   to: string,
   subject: string,
-  body: string
+  body: string,
+  supabase: SupabaseClient,
+  userId: string,
+  accountId: string,
+  trackingAdminAllowed: boolean,
 ) {
-  if (ctx.provider === "google") {
-    try {
-      await sendGmail(ctx.accessToken, { fromEmail: ctx.email, to, subject, body });
-    } catch (err) {
-      // No "send email" permission: report it as an account problem so the UI offers Reconnect.
-      if (err instanceof GoogleScopeError) throw new AccountAuthError("scope", ctx.provider, ctx.email, err.message);
-      throw err;
+  const trackingEnabled = trackingAdminAllowed && (await getEmailTrackingPreferences(supabase, userId)).track_new_emails;
+  const tracking = trackingEnabled ? await prepareEmailTracking(supabase, userId, body) : null;
+  try {
+    if (ctx.provider === "google") {
+      try {
+        await sendGmail(ctx.accessToken, { fromEmail: ctx.email, to, subject, body: tracking?.html ?? body, ...(tracking ? { textBody: body, isHtml: true } : {}) });
+      } catch (err) {
+        // No "send email" permission: report it as an account problem so the UI offers Reconnect.
+        if (err instanceof GoogleScopeError) throw new AccountAuthError("scope", ctx.provider, ctx.email, err.message);
+        throw err;
+      }
+    } else if (ctx.provider === "microsoft") {
+      await sendOutlookMail(ctx.accessToken, { to, subject, body: tracking?.html ?? body, ...(tracking ? { isHtml: true } : {}) });
+    } else if (ctx.smtp) {
+      await sendSmtpMail(ctx.smtp, { fromEmail: ctx.email, to, subject, body: tracking?.html ?? body, ...(tracking ? { textBody: body, isHtml: true } : {}) });
+    } else {
+      throw new Error("This SMTP account is missing its server details. Disconnect and reconnect it.");
     }
-  } else if (ctx.provider === "microsoft") await sendOutlookMail(ctx.accessToken, { to, subject, body });
-  else if (ctx.smtp) await sendSmtpMail(ctx.smtp, { fromEmail: ctx.email, to, subject, body });
-  else throw new Error("This SMTP account is missing its server details. Disconnect and reconnect it.");
+    if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "sent");
+    return tracking?.id as string | undefined;
+  } catch (err) {
+    if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "failed");
+    throw err;
+  }
 }

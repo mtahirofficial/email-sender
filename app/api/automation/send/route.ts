@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AccountAuthError, getValidAccessToken, markNeedsReconnect } from "@/lib/accounts";
 import { logEmailAttempt } from "@/lib/email-logs";
 import { AutomationError, automationErrorResponse, getSettings, getSheetsAccess, highlightSentToday, listSenders, markSent, sendViaAccount, todayIn, usedTodayByAccount } from "@/lib/automation";
+import { isAdminUser } from "@/lib/admin";
 
 export const maxDuration = 60;
 
@@ -85,7 +86,7 @@ export async function POST(request: NextRequest) {
           ctx = await getValidAccessToken(supabase, user.id, item.accountId);
           contexts.set(item.accountId, ctx);
         }
-        await sendViaAccount(ctx, item.email, item.subject, item.body);
+        const trackingId = await sendViaAccount(ctx, item.email, item.subject, item.body, supabase, user.id, item.accountId, isAdminUser(user));
 
         const { error } = await supabase.from("outreach_sends").insert({
           user_id: user.id,
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
         });
         if (error) console.error("automation: could not record send", error);
 
-        await logEmailAttempt(supabase, { userId: user.id, accountId: item.accountId, fromEmail: ctx.email, toEmail: item.email, subject: item.subject, status: "sent" });
+        await logEmailAttempt(supabase, { userId: user.id, accountId: item.accountId, fromEmail: ctx.email, toEmail: item.email, subject: item.subject, status: "sent", trackingId });
         sentEmails.push(item.email);
         results.push({ email: item.email, ok: true });
       } catch (err) {

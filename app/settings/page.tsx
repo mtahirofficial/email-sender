@@ -10,6 +10,9 @@ import AlertBanner from "@/components/AlertBanner";
 import ConnectAccounts from "@/components/ConnectAccounts";
 import AiKeyForm from "@/components/AiKeyForm";
 import InboxSettingsForm from "@/components/InboxSettingsForm";
+import EmailTrackingSettingsForm from "@/components/EmailTrackingSettingsForm";
+import { getEmailTrackingPreferences } from "@/lib/email-tracking-preferences";
+import { isAdminUser } from "@/lib/admin";
 
 export const metadata: Metadata = { title: "Settings", robots: { index: false, follow: false } };
 
@@ -24,6 +27,8 @@ export default async function SettingsPage() {
   const accounts = await refreshAccountHealth(supabase, user.id, await listConnectedAccounts(supabase, user.id));
   const microsoftEnabled = Boolean(process.env.MICROSOFT_CLIENT_ID && process.env.MICROSOFT_CLIENT_SECRET);
   const inbox = await getInboxSettings(supabase, user.id);
+  const admin = isAdminUser(user);
+  const tracking = admin ? await getEmailTrackingPreferences(supabase, user.id) : { track_new_emails: false, track_replies: false, track_followups: false };
 
   return (
     <>
@@ -70,6 +75,7 @@ export default async function SettingsPage() {
           <div id="preferences" className="space-y-6 scroll-mt-24">
             <AiKeyForm />
             <InboxSettingsForm settings={inbox} />
+            {admin && <EmailTrackingSettingsForm settings={tracking} />}
           </div>
         </div>
       </main>

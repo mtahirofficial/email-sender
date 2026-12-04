@@ -25,12 +25,12 @@ export async function verifySmtpConnection(config: SmtpConnection) {
   await transporter(config).verify();
 }
 
-export async function sendSmtpMail(config: SmtpConnection, input: { fromEmail: string; to: string; subject: string; body: string; isHtml?: boolean }) {
+export async function sendSmtpMail(config: SmtpConnection, input: { fromEmail: string; to: string; subject: string; body: string; textBody?: string; isHtml?: boolean }) {
   const transport = transporter(config);
   await transport.sendMail({
     from: { name: input.fromEmail, address: input.fromEmail },
     to: input.to,
     subject: input.subject,
-    ...(input.isHtml ? { html: input.body } : { text: input.body }),
+    ...(input.isHtml ? { html: input.body, ...(input.textBody !== undefined ? { text: input.textBody } : {}) } : { text: input.body }),
   });
 }

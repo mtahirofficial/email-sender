@@ -42,12 +42,16 @@ export default function EmailForm({
   aiEnabled,
   presets,
   draftKey,
+  defaultTrackNewEmails,
+  showTrackingOption,
 }: {
   accounts: ConnectedAccount[];
   aiEnabled: boolean;
   presets: AiPreset[];
   /** Identifies whose unsent draft is kept in this browser (the user id). */
   draftKey: string;
+  defaultTrackNewEmails: boolean;
+  showTrackingOption: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -55,6 +59,7 @@ export default function EmailForm({
   const [to, setTo] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
+  const [trackThisBatch, setTrackThisBatch] = useState(showTrackingOption && defaultTrackNewEmails);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<SendResult | null>(null);
 
@@ -186,7 +191,7 @@ export default function EmailForm({
       perContent === null
         ? { body: message }
         : { bodies: Object.fromEntries(recipients.map((r) => [r, perContent[r] ?? ""])) };
-    const payload = { accountId, to, ...subjectPart, ...bodyPart };
+    const payload = { accountId, to, ...subjectPart, ...bodyPart, trackThisBatch };
 
     const res = await fetch("/api/send-email", {
       method: "POST",
@@ -214,6 +219,7 @@ export default function EmailForm({
       setMessage("");
       setPerSubjects({});
       setPerContent(null);
+      setTrackThisBatch(showTrackingOption && defaultTrackNewEmails);
     }
   }
 
@@ -486,6 +492,11 @@ export default function EmailForm({
                 </div>
               )}
             </div>
+
+            {showTrackingOption && <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-paper p-4">
+              <input type="checkbox" checked={trackThisBatch} onChange={(event) => setTrackThisBatch(event.target.checked)} className="mt-1 h-4 w-4 accent-accent" />
+              <span><span className="block text-sm font-semibold text-ink">Track this batch</span><span className="mt-1 block text-xs leading-relaxed text-ink-soft">Adds open and link tracking to these emails. This only changes this batch; your default in Settings stays the same.</span></span>
+            </label>}
 
             {restored && (
               <p className="text-xs text-ink-soft">We restored your unsent draft from this browser.</p>

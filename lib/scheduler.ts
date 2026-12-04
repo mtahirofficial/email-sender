@@ -5,6 +5,7 @@ import { addAiUsage, getAiAccess } from "@/lib/ai-usage";
 import { logEmailAttempt } from "@/lib/email-logs";
 import { listConnectedAccounts } from "@/lib/accounts";
 import { getInboxSettings, isFollowUpDue, sendAutomaticFollowUp, syncInbox } from "@/lib/inbox";
+import { isAdminUserId } from "@/lib/admin";
 import { writeAppErrorLog } from "@/lib/error-log";
 import {
   assignItems, computePending, getSettings, getSheetsAccess, highlightSentToday, listSenders, markSent, sendViaAccount, todayIn, usedTodayByAccount,
@@ -263,6 +264,7 @@ export async function sendDue(admin: SupabaseClient, settings: OutreachSettings,
     .limit(30);
 
   const started = Date.now();
+  const trackingAdminAllowed = due && due.length > 0 ? await isAdminUserId(admin, settings.user_id) : false;
   const contexts = new Map<string, Awaited<ReturnType<typeof getValidAccessToken>> | Error>();
   const sentEmails: string[] = [];
   const day = todayIn(settings.timezone);
@@ -298,12 +300,12 @@ export async function sendDue(admin: SupabaseClient, settings: OutreachSettings,
     }
 
     try {
-      await sendViaAccount(ctx, q.email, q.subject, q.body);
+      const trackingId = await sendViaAccount(ctx, q.email, q.subject, q.body, admin, settings.user_id, q.account_id, trackingAdminAllowed);
       await admin.from("outreach_sends").insert({
         user_id: settings.user_id, spreadsheet_id: settings.spreadsheet_id, row_number: q.row_number,
         website: q.website, email: q.email.toLowerCase(), sent_day: day, account_id: q.account_id,
       });
-      await logEmailAttempt(admin, { userId: settings.user_id, accountId: q.account_id, fromEmail: ctx.email, toEmail: q.email, subject: q.subject, status: "sent" });
+      await logEmailAttempt(admin, { userId: settings.user_id, accountId: q.account_id, fromEmail: ctx.email, toEmail: q.email, subject: q.subject, status: "sent", trackingId });
       await admin.from("outreach_queue").update({ status: "sent", sent_at: new Date().toISOString(), body: "" }).eq("id", q.id);
       sentEmails.push(q.email);
       sent++;

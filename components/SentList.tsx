@@ -1,15 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { EmailLog } from "@/lib/email-logs";
 import LocalTime from "@/components/LocalTime";
 import { CheckIcon, InboxIcon, SearchIcon, XIcon } from "@/components/icons";
 
-export default function SentList({ logs }: { logs: EmailLog[] }) {
+export default function SentList({ logs, showOpenCounts }: { logs: EmailLog[]; showOpenCounts: boolean }) {
+  const router = useRouter();
   const failed = logs.filter((l) => l.status === "failed").length;
   const sent = logs.length - failed;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "sent" | "failed">("all");
+  useEffect(() => {
+    if (!showOpenCounts) return;
+    const timer = window.setInterval(() => router.refresh(), 15_000);
+    return () => window.clearInterval(timer);
+  }, [router, showOpenCounts]);
   const visible = useMemo(() => logs.filter((log) => {
     const text = `${log.to_email} ${log.from_email} ${log.subject}`.toLowerCase();
     return (filter === "all" || log.status === filter) && text.includes(query.toLowerCase().trim());
@@ -54,18 +61,19 @@ export default function SentList({ logs }: { logs: EmailLog[] }) {
         <div className="card px-6 py-12 text-center text-sm text-ink-soft">No messages match this search.</div>
       ) : (
         <div className="card overflow-hidden">
-          <div className="hidden grid-cols-[minmax(150px,1fr)_minmax(180px,1.4fr)_minmax(160px,1fr)_140px_100px] gap-4 border-b border-line bg-paper px-5 py-3 text-[11px] font-semibold uppercase tracking-wide text-ink-soft lg:grid">
-            <span>Recipient</span><span>Subject</span><span>Sending account</span><span>Date</span><span>Result</span>
+          <div className={`hidden gap-4 border-b border-line bg-paper px-5 py-3 text-[11px] font-semibold uppercase tracking-wide text-ink-soft lg:grid ${showOpenCounts ? "grid-cols-[minmax(140px,1fr)_minmax(160px,1.2fr)_minmax(130px,1fr)_140px_70px_100px]" : "grid-cols-[minmax(150px,1fr)_minmax(180px,1.4fr)_minmax(160px,1fr)_140px_100px]"}`}>
+            <span>Recipient</span><span>Subject</span><span>Sending account</span><span>Date</span>{showOpenCounts && <span>Opens</span>}<span>Result</span>
           </div>
           <ul className="divide-y divide-line">
           {visible.map((log) => {
             const ok = log.status === "sent";
             return (
-              <li key={log.id} className="grid gap-2 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(150px,1fr)_minmax(180px,1.4fr)_minmax(160px,1fr)_140px_100px] lg:items-center lg:gap-4">
+              <li key={log.id} className={`grid gap-2 px-4 py-4 sm:px-5 lg:items-center lg:gap-4 ${showOpenCounts ? "lg:grid-cols-[minmax(140px,1fr)_minmax(160px,1.2fr)_minmax(130px,1fr)_140px_70px_100px]" : "lg:grid-cols-[minmax(150px,1fr)_minmax(180px,1.4fr)_minmax(160px,1fr)_140px_100px]"}`}>
                 <div className="min-w-0"><p className="text-[11px] font-medium uppercase text-ink-soft lg:hidden">Recipient</p><p className="truncate text-sm font-medium text-ink" title={log.to_email}>{log.to_email}</p></div>
                 <div className="min-w-0"><p className="text-[11px] font-medium uppercase text-ink-soft lg:hidden">Subject</p><p className="truncate text-sm text-ink" title={log.subject}>{log.subject || "(No subject)"}</p>{!ok && log.error && <p className="mt-1 line-clamp-2 text-xs text-amber">{log.error}</p>}</div>
                 <div className="min-w-0"><p className="text-[11px] font-medium uppercase text-ink-soft lg:hidden">Sending account</p><p className="truncate text-xs text-ink-soft" title={log.from_email}>{log.from_email}</p></div>
                 <p className="text-xs text-ink-soft"><span className="mr-2 lg:hidden">Date</span><LocalTime iso={log.sent_at} /></p>
+                {showOpenCounts && <p className="text-xs text-ink-soft"><span className="mr-2 lg:hidden">Opens</span>{ok ? log.open_count : "—"}</p>}
                 <span className={`pill w-fit ${ok ? "border-accent/20 bg-accent-soft text-accent-deep" : "border-amber/20 bg-amber-soft text-amber"}`}>
                   {ok ? <CheckIcon className="h-3.5 w-3.5" /> : <XIcon className="h-3.5 w-3.5" />}{ok ? "Sent" : "Failed"}
                 </span>
