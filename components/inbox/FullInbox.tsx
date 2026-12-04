@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertIcon, ChevronLeftIcon, ChevronRightIcon, MarkReadIcon, PaperclipIcon, SpinnerIcon, StarIcon } from "@/components/icons";
 
-export type MailItem = { id: string; threadId: string; folder: "INBOX" | "SENT"; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number };
+export type MailItem = { id: string; threadId: string; folder: "INBOX" | "SENT"; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number; openCount?: number | null };
 
 type InboxCache = { items: MailItem[]; next: string | null; knownIds: Set<string> };
 export type ReadFilter = "all" | "unread" | "read";
@@ -24,8 +24,7 @@ function when(at: number) {
  * including replies to emails that were not sent with Outbox. Gmail only moves forward page by page, so the
  * tokens of the pages already seen are remembered to allow "Newer".
  */
-export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThreadId = null, readThreadVersion = 0, readFilter }: { accountId: string; onOpen: (mail: MailItem) => void; refreshToken?: number; readThreadId?: string | null; readThreadVersion?: number; readFilter: ReadFilter }) {
-  const [folder, setFolder] = useState<"INBOX" | "SENT">("INBOX");
+export default function FullInbox({ accountId, folder, onOpen, refreshToken = 0, readThreadId = null, readThreadVersion = 0, readFilter }: { accountId: string; folder: "INBOX" | "SENT"; onOpen: (mail: MailItem) => void; refreshToken?: number; readThreadId?: string | null; readThreadVersion?: number; readFilter: ReadFilter }) {
   const cacheKey = `${accountId}:${folder.toLowerCase()}`;
   const cached = inboxCache.get(cacheKey);
   const [tokens, setTokens] = useState<string[]>([""]); // tokens[i] is the token that loads page i
@@ -51,8 +50,8 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
   const visibleItems = items?.filter((item) => readFilter === "all" || item.unread === (readFilter === "unread")) ?? null;
 
   const load = useCallback(
-    async (token: string, q: string, onlyNew = false) => {
-      if (!onlyNew) setLoading(true);
+      async (token: string, q: string, onlyNew = false, quiet = false) => {
+      if (!quiet && !onlyNew) setLoading(true);
       try {
         const params = new URLSearchParams({ account: accountId });
         params.set("folder", folder);
@@ -113,7 +112,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
           setGmailRetrySeconds(0);
         }
       } finally {
-        if (!onlyNew) setLoading(false);
+        if (!quiet && !onlyNew) setLoading(false);
       }
     },
     [accountId, cacheKey, folder]
@@ -157,7 +156,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
     if (lastRefreshToken.current === refreshToken) return;
     lastRefreshToken.current = refreshToken;
     if (folder === "INBOX" && !gmailQuery) void load("", "", true);
-    else void load("", gmailQuery);
+    else void load("", gmailQuery, false, true);
   }, [refreshToken, load, gmailQuery, folder]);
 
   // A successful reply marks its Gmail thread read. Apply that result to the
@@ -232,9 +231,6 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
   return (
     <div>
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div role="group" aria-label="Gmail folder" className="inline-flex min-h-[40px] shrink-0 items-center rounded-lg border border-line bg-mist p-1">
-          {(["INBOX", "SENT"] as const).map((value) => <button key={value} type="button" onClick={() => setFolder(value)} aria-pressed={folder === value} className={`min-h-8 rounded-md px-3 text-sm font-medium ${folder === value ? "bg-white text-accent-deep shadow-sm" : "text-ink-soft hover:text-ink"}`}>{value === "INBOX" ? "Inbox" : "Sent"}</button>)}
-        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -310,6 +306,7 @@ export default function FullInbox({ accountId, onOpen, refreshToken = 0, readThr
                   {m.attachmentCount > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-accent/20 bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent-deep" aria-label={`${m.attachmentCount} attachment${m.attachmentCount === 1 ? "" : "s"}`} title={`${m.attachmentCount} attachment${m.attachmentCount === 1 ? "" : "s"}`}><PaperclipIcon />{m.attachmentCount > 1 ? m.attachmentCount : null}</span>}
                 </p>
                 <p className="truncate text-xs text-ink-soft">{m.snippet}</p>
+                {m.folder === "SENT" && <p className="mt-1 flex items-center gap-2 text-xs text-ink-soft"><span className={`rounded-full px-2 py-0.5 font-medium ${m.unread ? "bg-amber-soft text-amber" : "bg-accent-soft text-accent-deep"}`}>{m.unread ? "Unread" : "Read"}</span><span>Opens: {m.openCount ?? "—"}</span></p>}
               </button>
               <div className="flex shrink-0 items-center">
                 {m.unread && <button type="button" disabled={actionBusy === `${m.id}:mark-read`} onClick={() => void updateMessage(m, "mark-read")} aria-label={`Mark thread from ${senderName(m.from)} as read`} className="icon-action"><MarkReadIcon className="h-4 w-4" /></button>}

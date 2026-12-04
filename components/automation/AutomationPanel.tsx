@@ -533,7 +533,7 @@ function AutomationPanelEditor({
     if (!settings || !automationId || automationId.startsWith("legacy:")) return;
     askToConfirm({
       title: `Remove "${settings.sheet_title}"?`,
-      description: "This removes the sheet from automation and cancels its waiting emails. Sent history will be kept.",
+      description: "This removes the sheet from automation and cancels its waiting emails. Dashboard activity will be kept.",
       confirmLabel: "Remove sheet",
       action: async () => {
         await api(`/api/automation/settings?automationId=${encodeURIComponent(automationId)}`, "DELETE");

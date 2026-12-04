@@ -75,7 +75,6 @@ export default async function DashboardPage() {
           <section className="card p-5 sm:p-6" aria-labelledby="activity-title">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div><h2 id="activity-title" className="font-serif text-xl text-ink">Sending activity</h2><p className="mt-1 text-sm text-ink-soft">Email attempts over the last seven days</p></div>
-              <Link href="/sent" className="btn-ghost min-h-9 px-3 text-xs">View history</Link>
             </div>
             <div className="flex h-48 items-end gap-2 border-b border-line px-1 pb-2 sm:gap-4">
               {days.map((day) => (
@@ -104,7 +103,7 @@ export default async function DashboardPage() {
           </section>
 
           <section className="card overflow-hidden xl:col-span-2" aria-labelledby="recent-title">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6"><div><h2 id="recent-title" className="font-serif text-xl text-ink">Recent email activity</h2><p className="mt-1 text-sm text-ink-soft">Latest messages sent from Outbox</p></div><Link href="/sent" className="btn-secondary min-h-9 px-3 text-xs">Open sent history</Link></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6"><div><h2 id="recent-title" className="font-serif text-xl text-ink">Recent email activity</h2><p className="mt-1 text-sm text-ink-soft">Latest messages sent from Outbox</p></div></div>
             {recentRows.length === 0 ? (
               <div className="px-5 py-12 text-center"><SendIcon className="mx-auto h-6 w-6 text-ink-soft" /><p className="mt-3 text-sm font-medium text-ink">Your activity will appear here</p><p className="mt-1 text-sm text-ink-soft">Compose your first email to get started.</p><Link href="/compose" className="btn-primary mt-4 min-h-10 px-3 text-xs">Compose email</Link></div>
             ) : (

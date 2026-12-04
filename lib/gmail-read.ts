@@ -393,7 +393,7 @@ export function analyzeThread(messages: ThreadMessage[], accountEmail: string): 
 
 // ---- the whole inbox, one page at a time -------------------------------------
 
-export type MailListItem = { id: string; threadId: string; folder: "INBOX" | "SENT"; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number };
+export type MailListItem = { id: string; threadId: string; folder: "INBOX" | "SENT"; from: string; subject: string; snippet: string; at: number; unread: boolean; starred: boolean; isReply: boolean; attachmentCount: number; openCount?: number | null };
 
 export const INBOX_PAGE_SIZE = 50;
 

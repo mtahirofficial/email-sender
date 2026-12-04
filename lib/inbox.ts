@@ -301,7 +301,32 @@ export async function listMailPage(supabase: SupabaseClient, userId: string, acc
   if (!account || account.provider !== "google") throw new InboxError("Choose a Gmail account.", 400);
   if (!account.inbox_enabled) throw new InboxError("Allow Outbox to manage this Gmail inbox first.", 409, { needsPermission: true });
   const { accessToken } = await getValidAccessToken(supabase, userId, accountId);
-  return listInboxPage(accessToken, opts);
+  const result = await listInboxPage(accessToken, opts);
+  if (opts.folder !== "SENT" || result.items.length === 0) return result;
+  const messageIds = result.items.map((item) => item.id);
+  const { data: trackingRows, error } = await supabase
+    .from("email_message_tracking")
+    .select("gmail_message_id, open_count")
+    .eq("user_id", userId)
+    .eq("account_id", accountId)
+    .in("gmail_message_id", messageIds);
+  if (error) console.error("Could not load sent message open counts:", error);
+  const counts = new Map((trackingRows ?? []).map((row) => [row.gmail_message_id as string, row.open_count as number]));
+  return { ...result, items: result.items.map((item) => ({ ...item, openCount: counts.get(item.id) ?? null })) };
+}
+
+export async function getMessageOpenCounts(supabase: SupabaseClient, userId: string, accountId: string, messageIds: string[]) {
+  const ids = [...new Set(messageIds)].filter((id) => /^[A-Za-z0-9_-]{6,64}$/.test(id)).slice(0, 100);
+  if (ids.length === 0) return { counts: {} as Record<string, number | null> };
+  const { data, error } = await supabase
+    .from("email_message_tracking")
+    .select("gmail_message_id, open_count")
+    .eq("user_id", userId)
+    .eq("account_id", accountId)
+    .in("gmail_message_id", ids);
+  if (error) throw new InboxError("Could not load tracking counts for this conversation.", 500);
+  const tracked = new Map((data ?? []).map((row) => [row.gmail_message_id as string, row.open_count as number]));
+  return { counts: Object.fromEntries(ids.map((id) => [id, tracked.get(id) ?? null])) as Record<string, number | null> };
 }
 
 export async function downloadInboxAttachment(
@@ -350,6 +375,7 @@ export async function openThread(supabase: SupabaseClient, userId: string, input
   const target = await resolveTarget(supabase, userId, input);
   const ctx = await connect(supabase, userId, target);
   const messages = await getThreadFull(ctx.accessToken, target.threadId);
+  const messageOpenCounts = await getMessageOpenCounts(supabase, userId, target.accountId, messages.filter((message) => isMine(message, ctx.email)).map((message) => message.id));
   const ownEmails = new Set((await listConnectedAccounts(supabase, userId)).map((account) => account.email.toLowerCase()));
   const lastInbound = [...messages].reverse().find((message) => !isMine(message, ctx.email) && !/mailer-daemon|postmaster/i.test(message.from));
   const lastSent = [...messages].reverse().find((message) => isMine(message, ctx.email));
@@ -367,7 +393,7 @@ export async function openThread(supabase: SupabaseClient, userId: string, input
     from: ctx.email,
     threadId: target.threadId,
     receivers,
-    messages: messages.map((m) => ({ id: m.id, from: m.from, fromMe: isMine(m, ctx.email), at: m.at, text: m.text || m.snippet, html: m.html?.slice(0, 150_000), quotedText: m.quotedText, unread: m.labelIds.includes("UNREAD"), starred: m.labelIds.includes("STARRED"), attachments: m.attachments ?? [] })),
+    messages: messages.map((m) => ({ id: m.id, from: m.from, fromMe: isMine(m, ctx.email), at: m.at, text: m.text || m.snippet, html: m.html?.slice(0, 150_000), quotedText: m.quotedText, unread: m.labelIds.includes("UNREAD"), starred: m.labelIds.includes("STARRED"), openCount: messageOpenCounts.counts[m.id] ?? null, attachments: m.attachments ?? [] })),
   };
 }
 
@@ -437,10 +463,10 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
   const loggedRecipients = [...toRecipients, ...ccRecipients];
   const trackingPreferences = await getEmailTrackingPreferences(supabase, userId);
   const trackingEnabled = trackingAdminAllowed && (kind === "followup" ? trackingPreferences.track_followups : trackingPreferences.track_replies);
-  const tracking = trackingEnabled ? await prepareEmailTracking(supabase, userId, text) : null;
+  const tracking = trackingEnabled ? await prepareEmailTracking(supabase, userId, target.accountId, text) : null;
 
   try {
-    await sendGmail(ctx.accessToken, {
+    const sentMessage = await sendGmail(ctx.accessToken, {
       fromEmail: ctx.email,
       to,
       cc,
@@ -451,6 +477,7 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
       inReplyTo: last?.messageId,
       references: [last?.references, last?.messageId].filter(Boolean).join(" ").trim() || undefined,
     });
+    if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "sent", { messageId: sentMessage.id, threadId: sentMessage.threadId });
   } catch (err) {
     if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "failed");
     if (err instanceof GoogleScopeError) {
@@ -461,7 +488,6 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
     throw new InboxError("Gmail could not send this message. Please try again.", 502);
   }
 
-  if (tracking) await setEmailTrackingStatus(supabase, tracking.id, "sent");
 
   // Sending a reply should clear unread state on the Gmail thread as well as in Outbox.
   // Do this only for replies, and never turn a successful send into a failed request

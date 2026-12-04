@@ -41,8 +41,8 @@ const FEATURES = [
   },
   {
     Icon: InboxIcon,
-    title: "Sent history",
-    body: "See every send attempt with its recipient, subject, time and result, so you always know what went out.",
+    title: "Gmail Sent folder",
+    body: "Open sent messages as full conversations and see read status and tracked opens alongside each message.",
   },
   {
     Icon: CheckIcon,
@@ -100,7 +100,7 @@ const jsonLd = graph(
       "Send from Gmail, Outlook or your own SMTP server",
       "Separate email for every recipient",
       "Per-recipient subject lines",
-      "Sent history",
+      "Gmail Sent folder with read status and tracked opens",
       "Send-only access",
     ],
   },

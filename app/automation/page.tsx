@@ -87,7 +87,6 @@ export default async function AutomationPage() {
               <span className={`h-2.5 w-2.5 rounded-full ${sheetsAccessAccount ? "bg-emerald-600" : "bg-ink-soft/40"}`} />
               {sheetsAccessAccount ? `Sheets access: ${sheetsAccessAccount.email}` : "Sheets access not enabled"}
             </span>
-            <a href="/sent" className="btn-secondary min-h-11 px-5">Sent emails</a>
           </div>
         </div>
 

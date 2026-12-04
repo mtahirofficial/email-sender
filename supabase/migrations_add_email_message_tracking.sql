@@ -3,12 +3,21 @@
 create table if not exists public.email_message_tracking (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
+  account_id uuid references public.connected_accounts (id) on delete set null,
+  gmail_message_id text,
+  gmail_thread_id text,
   token text not null unique,
   status text not null default 'pending' check (status in ('pending', 'sent', 'failed')),
   open_count integer not null default 0 check (open_count >= 0),
   last_signal_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+alter table public.email_message_tracking add column if not exists account_id uuid references public.connected_accounts (id) on delete set null;
+alter table public.email_message_tracking add column if not exists gmail_message_id text;
+alter table public.email_message_tracking add column if not exists gmail_thread_id text;
+create index if not exists email_message_tracking_sent_message_idx
+  on public.email_message_tracking (user_id, account_id, gmail_message_id);
 
 alter table public.email_message_tracking enable row level security;
 drop policy if exists "email_message_tracking_select_own" on public.email_message_tracking;

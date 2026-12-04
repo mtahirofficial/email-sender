@@ -193,14 +193,22 @@ export default function EmailForm({
         : { bodies: Object.fromEntries(recipients.map((r) => [r, perContent[r] ?? ""])) };
     const payload = { accountId, to, ...subjectPart, ...bodyPart, trackThisBatch };
 
-    const res = await fetch("/api/send-email", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
+    let res: Response | null = null;
+    let data: SendResult;
+    try {
+      res = await fetch("/api/send-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      data = await res.json().catch(() => ({})) as SendResult;
+      if (!res.ok && !data.error) data.error = `The request failed (${res.status}). Please try again.`;
+    } catch (error) {
+      data = { ok: false, error: error instanceof Error ? `Could not reach the email service: ${error.message}` : "Could not reach the email service. Check your connection and try again." };
+    } finally {
+      setSending(false);
+    }
 
-    setSending(false);
     setResult(data);
     router.refresh();
 
@@ -213,7 +221,7 @@ export default function EmailForm({
       toast.error(data.error);
     }
 
-    if (res.ok && data.ok) {
+    if (res?.ok && data.ok) {
       setTo("");
       setSubject("");
       setMessage("");
@@ -486,7 +494,7 @@ export default function EmailForm({
                     ?.filter((r) => !r.ok)
                     .map((r) => (
                       <p key={r.to} className="mt-1 pl-6 text-xs text-red-700">
-                        Failed: {r.to}
+                        Failed: {r.to}{r.error ? ` — ${r.error}` : " — The email service rejected this message. Check the account and try again."}
                       </p>
                     ))}
                 </div>
