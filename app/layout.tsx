@@ -7,6 +7,7 @@ import SessionGuard from "@/components/SessionGuard";
 import WorkspaceChrome from "@/components/WorkspaceChrome";
 import ThemeBootstrap from "@/components/ThemeBootstrap";
 import FloatingThemeToggle from "@/components/FloatingThemeToggle";
+import WinterExperience from "@/components/WinterExperience";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <SessionGuard />
           <ThemeBootstrap />
           <WorkspaceChrome />
+          <WinterExperience />
           <FloatingThemeToggle />
           {children}
         </ToastProvider>

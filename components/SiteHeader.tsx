@@ -297,7 +297,7 @@ export default function SiteHeader({ initialUser }: { initialUser?: HeaderUser |
   );
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-paper/85 backdrop-blur supports-[backdrop-filter]:bg-paper/75">
+    <header className="app-marketing-topbar sticky top-0 z-30 border-b border-line bg-paper/85 backdrop-blur supports-[backdrop-filter]:bg-paper/75">
       <div className="w-full px-4 sm:px-6">
         <div className="flex items-center justify-between gap-4 py-2">
           <div className="flex items-center gap-6">

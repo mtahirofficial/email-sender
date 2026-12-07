@@ -12,6 +12,8 @@ import AiKeyForm from "@/components/AiKeyForm";
 import InboxSettingsForm from "@/components/InboxSettingsForm";
 import EmailTrackingSettingsForm from "@/components/EmailTrackingSettingsForm";
 import { getEmailTrackingPreferences } from "@/lib/email-tracking-preferences";
+import { getWinterAnimationEnabled } from "@/lib/winter-preferences";
+import WinterAnimationSettings from "@/components/WinterAnimationSettings";
 
 export const metadata: Metadata = { title: "Settings", robots: { index: false, follow: false } };
 
@@ -27,6 +29,7 @@ export default async function SettingsPage() {
   const microsoftEnabled = Boolean(process.env.MICROSOFT_CLIENT_ID && process.env.MICROSOFT_CLIENT_SECRET);
   const inbox = await getInboxSettings(supabase, user.id);
   const tracking = await getEmailTrackingPreferences(supabase, user.id);
+  const winterAnimationEnabled = await getWinterAnimationEnabled(supabase, user.id);
 
   return (
     <>
@@ -74,6 +77,7 @@ export default async function SettingsPage() {
             <AiKeyForm />
             <InboxSettingsForm settings={inbox} />
             <EmailTrackingSettingsForm settings={tracking} />
+            <WinterAnimationSettings initialEnabled={winterAnimationEnabled} />
           </div>
         </div>
       </main>
