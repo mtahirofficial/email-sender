@@ -699,7 +699,7 @@ function Conversation({
   const synthetic = item.id.startsWith("mail:");
   const target: Record<string, string> = synthetic ? { account: item.account_id, thread: item.id.split(":")[2], ...(item.isSentMessage ? { folder: "SENT" } : {}) } : { id: item.id };
   const kind: "reply" | "followup" | null = item.isSentMessage
-    ? messages?.some((message) => !message.fromMe) ? "reply" : null
+    ? "reply"
     : item.status === "waiting" ? "followup" : item.status === "replied" || item.status === "answered" || (item.status === "closed" && Boolean(item.reply_at)) ? "reply" : null;
 
   useEffect(() => {

@@ -447,7 +447,15 @@ export async function sendConversation(supabase: SupabaseClient, userId: string,
   const subject = `Re: ${base}`;
   const isReply = kind === "reply";
   const ownEmails = new Set((await listConnectedAccounts(supabase, userId)).map((account) => account.email.toLowerCase()));
-  const allRecipients = inbound ? replyAllRecipients(inbound, ownEmails) : { to: [], cc: [] };
+  const lastSent = [...messages].reverse().find((message) => isMine(message, ctx.email));
+  const allRecipients = inbound
+    ? replyAllRecipients(inbound, ownEmails)
+    : kind === "reply" && lastSent
+      ? {
+          to: emailAddressesInHeader(lastSent.to).filter((email) => !ownEmails.has(email)),
+          cc: emailAddressesInHeader(lastSent.cc).filter((email) => !ownEmails.has(email) && !emailAddressesInHeader(lastSent.to).includes(email)),
+        }
+      : { to: [], cc: [] };
   const replyTo = allRecipients.to[0] ?? "";
   const sendToAll = kind === "reply" && new Set([...allRecipients.to, ...allRecipients.cc]).size > 1;
   const toRecipients = sendToAll
